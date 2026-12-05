@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;background:#f6efe3;font-family:serif;overflow:hidden;touch-action:none}
+.w{position:absolute;inset:0;display:flex;flex-direction:column;padding:12px;gap:10px}
+canvas{flex:1;width:100%;border-radius:14px;background:#fffaf2;box-shadow:inset 0 0 0 1px rgba(46,143,136,.25);touch-action:none}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.c{width:28px;height:28px;border-radius:50%;border:2px solid transparent}
+.c.on{border-color:#3a3530}
+.s{padding:5px 10px;border-radius:999px;border:1px solid rgba(46,143,136,.45);color:#1e9c96;font-size:13px;background:transparent}
+.s.on{background:#1e9c96;color:#f6efe3}
+.sp{flex:1}
+.ok{border:0;border-radius:999px;padding:8px 16px;background:#1e9c96;color:#f6efe3;font:15px serif}
+.no{border:1px solid rgba(46,143,136,.45);border-radius:999px;padding:8px 14px;background:transparent;color:#1e9c96;font:15px serif}
+</style></head><body><div class="w">
+<canvas id="cv"></canvas>
+<div class="bar" id="colors"></div>
+<div class="bar"><button class="s on" data-w="4">细</button><button class="s" data-w="10">粗</button><button class="s" id="er">橡皮</button>
+<button class="s" id="clr">清空</button><span class="sp"></span><button class="no" onclick="glint.close()">取消</button><button class="ok" id="ok">保存</button></div>
+</div><script>
+var cv=document.getElementById('cv'), x=cv.getContext('2d'), dpr=window.devicePixelRatio||1;
+var col='#3a3530', w=4, erase=false, drawing=false, last=null, dirty=false;
+function fit(){var r=cv.getBoundingClientRect(); var keep=cv.width?cv.toDataURL():null; cv.width=r.width*dpr; cv.height=r.height*dpr; x.scale(dpr,dpr);
+  if(keep){var im=new Image(); im.onload=function(){x.drawImage(im,0,0,r.width,r.height)}; im.src=keep}}
+fit();
+var old=glint.data&&glint.data.img; if(old){var im=new Image(); im.onload=function(){var r=cv.getBoundingClientRect(); var s=Math.min(r.width/im.width,r.height/im.height); x.drawImage(im,(r.width-im.width*s)/2,(r.height-im.height*s)/2,im.width*s,im.height*s)}; im.src=old}
+['#3a3530','#1e9c96','#5cc9c0','#f2994a','#c4536b','#8a5cc9','#2f6fb3','#b8862f'].forEach(function(c,i){var b=document.createElement('button'); b.className='c'+(i?'':' on'); b.style.background=c;
+  b.onclick=function(){col=c; erase=false; document.getElementById('er').classList.remove('on'); document.querySelectorAll('.c').forEach(function(e){e.classList.remove('on')}); b.classList.add('on')}; document.getElementById('colors').appendChild(b)});
+document.querySelectorAll('[data-w]').forEach(function(b){b.onclick=function(){w=+b.dataset.w; document.querySelectorAll('[data-w]').forEach(function(e){e.classList.remove('on')}); b.classList.add('on')}});
+document.getElementById('er').onclick=function(){erase=!erase; this.classList.toggle('on',erase)};
+document.getElementById('clr').onclick=function(){var r=cv.getBoundingClientRect(); x.clearRect(0,0,r.width,r.height); dirty=true};
+function pt(e){var r=cv.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}}
+cv.addEventListener('pointerdown',function(e){drawing=true; last=pt(e); cv.setPointerCapture(e.pointerId); dot(last)});
+cv.addEventListener('pointermove',function(e){if(!drawing)return; var p=pt(e); line(last,p); last=p});
+['pointerup','pointercancel'].forEach(function(t){cv.addEventListener(t,function(){drawing=false})});
+function style(){x.globalCompositeOperation=erase?'destination-out':'source-over'; x.strokeStyle=x.fillStyle=col; x.lineWidth=erase?w*3:w; x.lineCap=x.lineJoin='round'}
+function dot(p){style(); x.beginPath(); x.arc(p.x,p.y,(erase?w*3:w)/2,0,7); x.fill(); dirty=true}
+function line(a,b){style(); x.beginPath(); x.moveTo(a.x,a.y); x.lineTo(b.x,b.y); x.stroke(); dirty=true}
+document.getElementById('ok').onclick=function(){
+  // 缩到长边 640 再存，免得太大
+  var s=Math.min(1,640/Math.max(cv.width,cv.height)), o=document.createElement('canvas'); o.width=Math.round(cv.width*s); o.height=Math.round(cv.height*s);
+  o.getContext('2d').drawImage(cv,0,0,o.width,o.height); glint.save({img:o.toDataURL('image/png'), at:Date.now()});
+};
+</script></body></html>

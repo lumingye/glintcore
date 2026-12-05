@@ -1,0 +1,22 @@
+{
+  "name": "glintcore",
+  "version": "0.4.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "description": "Self-hosted server for GlintCore: AI agents put HTML cards on your Android home-screen widgets",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs",
+    "backup": "node scripts/backup.mjs",
+    "format": "prettier --write \"server/**/*.mjs\"",
+    "format:check": "prettier --check \"server/**/*.mjs\""
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "prettier": "3.6.2"
+  }
+}

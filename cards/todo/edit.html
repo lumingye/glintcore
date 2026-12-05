@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;background:#f6efe3;font-family:serif;color:#3a3530}
+.w{position:absolute;inset:0;padding:18px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:18px;font-weight:normal;color:#1e9c96;letter-spacing:.08em}
+p{font-size:13px;color:#a89a86}
+textarea{flex:1;min-height:45vh;width:100%;border:1px solid rgba(46,143,136,.35);border-radius:14px;padding:12px;font:16px/1.7 serif;background:#fffaf2;color:#3a3530;resize:none;outline:none}
+.row{display:flex;gap:10px;justify-content:flex-end}
+button{border:0;border-radius:999px;padding:9px 18px;font:15px serif}
+.no{background:transparent;color:#1e9c96;border:1px solid rgba(46,143,136,.45)}.ok{background:#1e9c96;color:#f6efe3}
+</style></head><body><div class="w">
+<h1>编辑待办</h1><p>一行一件。行首写「x 」表示做完了。</p>
+<textarea id="tx"></textarea>
+<div class="row"><button class="no" onclick="glint.close()">取消</button><button class="ok" onclick="save()">保存</button></div>
+</div><script>
+var old=(glint.data&&glint.data.items)||[];
+document.getElementById('tx').value=old.map(function(it){return (it.done?'x ':'')+it.t}).join('\n');
+function save(){
+  var by={}; old.forEach(function(it){by[it.t]=it.by});
+  var items=document.getElementById('tx').value.split('\n').map(function(l){return l.trim()}).filter(Boolean).map(function(l){
+    var done=/^x\s+/i.test(l), t=l.replace(/^x\s+/i,'');
+    var it={t:t,done:done}; if(by[t]) it.by=by[t]; return it;
+  });
+  glint.save({items:items});
+}
+</script></body></html>

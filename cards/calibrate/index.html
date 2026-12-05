@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>屏幕校准</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-family:sans-serif}
+.c{position:absolute;inset:0;border-radius:18px;background:#fafaf7;border:3px solid #181818;overflow:hidden}
+.tx,.ty{position:absolute;background:#181818}
+.mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;color:#181818;padding:12%}
+.n{font:600 clamp(16px,9vmin,30px)/1 monospace}
+.h{font-size:clamp(9px,3.6vmin,13px);color:#75736e;line-height:1.4}
+.o{position:absolute;left:50%;top:50%;width:46vmin;height:46vmin;margin:-23vmin 0 0 -23vmin;border:1.5px dashed #a8a6a0;border-radius:50%}
+</style></head><body><div class="c"><div class="o"></div><div id="t"></div>
+<div class="mid"><div class="n" id="n"></div><div class="h">四条边的黑框都要贴着小组件边缘<br>左右有空白→宽调大；上下有空白→高调大<br>虚线圆应该是正圆</div></div></div>
+<script>
+var w=innerWidth,h=innerHeight,s='';
+document.getElementById('n').textContent=w+' × '+h;
+for(var i=1;i<10;i++){var L=i==5?13:7;
+ s+='<div class="tx" style="left:'+i*10+'%;top:0;width:1.5px;height:'+L+'px"></div><div class="tx" style="left:'+i*10+'%;bottom:0;width:1.5px;height:'+L+'px"></div>'
+   +'<div class="ty" style="top:'+i*10+'%;left:0;height:1.5px;width:'+L+'px"></div><div class="ty" style="top:'+i*10+'%;right:0;height:1.5px;width:'+L+'px"></div>';}
+document.getElementById('t').innerHTML=s;
+glint.states=['main'];
+</script></body></html>

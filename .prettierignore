@@ -1,0 +1,9 @@
+.git
+.work
+node_modules
+release
+fixtures
+docs/openapi.json
+docs/client-contract.json
+**/*.sqlite
+**/*.jsonl

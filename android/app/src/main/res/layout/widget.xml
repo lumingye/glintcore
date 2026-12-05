@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 一张铺满的画 + 8 个透明热区（安卓 12+ 按网页里按钮的位置摆）+ 一行状态字 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/frame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_name"
+        android:scaleType="fitCenter" />
+
+    <!-- 动画：卡片里 data-anim 那一块，预画好的帧自动轮播 -->
+    <ViewFlipper
+        android:id="@+id/anim"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:layout_gravity="top|start"
+        android:autoStart="true"
+        android:flipInterval="100"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/status"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#CC173041"
+        android:gravity="center"
+        android:text="@string/drawing"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp" />
+
+    <FrameLayout android:id="@+id/hs0" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs1" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs2" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs3" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs4" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs5" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs6" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs7" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs8" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs9" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs10" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/hs11" android:layout_width="1dp" android:layout_height="1dp"
+        android:layout_gravity="top|start" android:background="@android:color/transparent"
+        android:visibility="gone" />
+</FrameLayout>

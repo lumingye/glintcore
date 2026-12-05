@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="glint-study-deck" content="__DECK__"><title>__TITLE__</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-family:serif}
+.card{position:absolute;inset:0;border-radius:22px;background:#f6efe3;color:#3a3530;padding:6% 7%;display:none;flex-direction:column;gap:3%}
+.top{display:flex;justify-content:space-between;font-size:clamp(9px,3.4vh,12px);letter-spacing:.12em;color:#1e9c96}
+.top .n{color:#a89a86}
+.mid{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:4%;min-height:0}
+.word{font-size:clamp(18px,11vmin,40px);line-height:1.15}
+.meaning{font-size:clamp(11px,4.6vmin,15px);line-height:1.5;color:#5a524a;max-height:3.2em;overflow:hidden}
+.row{display:flex;gap:8px;justify-content:center}
+.b{padding:5px 12px;border-radius:999px;font-size:clamp(11px,4.2vmin,14px);border:1px solid rgba(46,143,136,.45);color:#1e9c96}
+.b.hot{background:#1e9c96;color:#f6efe3}.b.bad{border-color:#c4536b;color:#c4536b}
+.say{position:absolute;right:6%;top:5%;width:clamp(26px,12vmin,38px);aspect-ratio:1;border-radius:50%;background:rgba(46,143,136,.12);
+  display:flex;align-items:center;justify-content:center;font-size:clamp(12px,6vmin,18px)}
+.done .word{font-size:clamp(16px,9vmin,30px);color:#1e9c96}
+.word.long{font-size:clamp(14px,7vmin,26px);line-height:1.3}
+.b.mid2{border-color:#b8862f;color:#b8862f}
+.mis{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:4px;font-size:clamp(10px,4vmin,13px);line-height:1.35}
+.mis div{display:flex;justify-content:space-between;gap:8px}.mis b{font-weight:normal;color:#3a3530}.mis i{font-style:normal;color:#c4536b;flex:none}
+.mis span{color:#8a8076;font-size:.9em}
+@media (max-height:200px){.meaning{max-height:1.6em}.mid{gap:2%}}
+</style><style id="dyn"></style></head><body>
+<div id="cards"></div>
+<script>
+var W = __WORDS__;
+function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML}
+var TAG='__TAG__', M=(glint.data&&glint.data.mistakes)||[];
+function wordClass(w){return 'word'+(w.front.length>18?' long':'')}
+var h='', ids=[];
+W.forEach(function(w,i){
+  var n=(i+1)+' / '+W.length, next=i+1<W.length?'w'+(i+2):'done';
+  ids.push('w'+(i+1),'w'+(i+1)+'b');
+  h+='<div class="card" id="w'+(i+1)+'"><div class="top"><span>'+TAG+'</span><span class="n">'+n+'</span></div>'
+   +(w.sound?'<span class="say" data-action="say" data-sound="'+w.sound+'">🔊</span>':'')
+   +'<div class="mid"><div class="'+wordClass(w)+'">'+w.front+'</div></div>'
+   +'<div class="row"><span class="b hot" data-action="flip" data-goto="w'+(i+1)+'b">看意思</span></div></div>';
+  h+='<div class="card" id="w'+(i+1)+'b"><div class="top"><span>'+TAG+'</span><span class="n">'+n+'</span></div>'
+   +(w.sound?'<span class="say" data-action="say" data-sound="'+w.sound+'">🔊</span>':'')
+   +'<div class="mid"><div class="'+wordClass(w)+'">'+w.front+'</div><div class="meaning">'+w.back+'</div></div>'
+   +'<div class="row"><span class="b bad" data-action="study:'+w.id+':1" data-goto="'+next+'">忘了</span>'
+   +'<span class="b mid2" data-action="study:'+w.id+':2" data-goto="'+next+'">模糊</span>'
+   +'<span class="b hot" data-action="study:'+w.id+':3" data-goto="'+next+'">记得</span></div></div>';
+});
+ids.push('done');
+var btns=(W.length?'<span class="b" data-action="again" data-goto="w1">再看一遍</span>':'')+(M.length?'<span class="b bad" data-action="mistakes" data-goto="mis">这周的错题 '+M.length+'</span>':'');
+h+='<div class="card done" id="done"><div class="mid"><div class="de">'+(W.length?'今天的 '+W.length+' 个复习完了':'今天没有要复习的')+'</div>'
+  +'<div class="meaning">'+(W.length?'记得、模糊、忘了都记进卡组了':'明天再来')+'</div></div>'
+  +(btns?'<div class="row">'+btns+'</div>':'')+'</div>';
+if(M.length){
+  ids.push('mis');
+  h+='<div class="card" id="mis"><div class="top"><span>这周的错题</span><span class="n">'+M.length+' 条</span></div><div class="mis">'
+    +M.slice(0,8).map(function(m){return '<div><b>'+esc(m.front)+' <span>'+esc(m.back)+'</span></b><i>忘了 '+m.times+' 次</i></div>'}).join('')
+    +'</div><div class="row"><span class="b" data-action="back" data-goto="done">返回</span></div></div>';
+}
+document.getElementById('cards').innerHTML=h;
+document.getElementById('dyn').textContent=ids.map(function(i){return 'html[data-state='+i+'] #'+i+'{display:flex}'}).join('');
+glint.states=ids;
+</script></body></html>

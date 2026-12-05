@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-labelledby="t d">
+  <title id="t">GlintCore 怎么串起来</title>
+  <desc id="d">写卡片的人（你自己或你的 AI）把卡片放到 Core（你的服务器）；手机上的 GlintCore（安卓 app 和桌面小组件）同步并把卡片画出来；点击、打勾、编辑、画画会传回 Core，记进给 AI 的信箱，AI 下次回复你时顺手读。</desc>
+  <rect width="1200" height="430" rx="26" fill="#FCFCFA"/><rect x="0.5" y="0.5" width="1199" height="429" rx="25.5" fill="none" stroke="rgba(22,22,21,0.14)"/>
+  <text x="26" y="38" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#A3A39C" text-anchor="middle" textLength="10.8" lengthAdjust="spacing" xml:space="preserve" >+</text><text x="1174" y="38" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#A3A39C" text-anchor="middle" textLength="10.8" lengthAdjust="spacing" xml:space="preserve" >+</text><text x="26" y="410" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#A3A39C" text-anchor="middle" textLength="10.8" lengthAdjust="spacing" xml:space="preserve" >+</text><text x="1174" y="410" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#A3A39C" text-anchor="middle" textLength="10.8" lengthAdjust="spacing" xml:space="preserve" >+</text>
+  <text x="64" y="70" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#85857E" text-anchor="start" textLength="1069.2" lengthAdjust="spacing" xml:space="preserve" >01 --------------------------------------------------------------------------- HOW IT FITS TOGETHER</text>
+  <g transform="translate(64 120)">
+    <rect width="300" height="160" rx="22" fill="#F6EFE3" stroke="rgba(22,22,21,0.14)"/>
+    <text x="24" y="38" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#85857E" text-anchor="start" textLength="64.8" lengthAdjust="spacing" xml:space="preserve" >WRITER</text>
+    <text x="24" y="92" font-family="'Songti SC','Noto Serif SC','Noto Serif CJK SC','Source Han Serif SC',Georgia,serif" font-size="34" font-weight="900" fill="#161615">写卡片的人</text>
+    <text x="24" y="130" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#6B6B65">你自己，或者你的 AI</text>
+  </g>
+  <g transform="translate(450 120)">
+    <rect width="300" height="160" rx="22" fill="#F6EFE3" stroke="rgba(22,22,21,0.14)"/>
+    <text x="24" y="38" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#85857E" text-anchor="start" textLength="43.2" lengthAdjust="spacing" xml:space="preserve" >CORE</text>
+    <text x="24" y="92" font-family="'Songti SC','Noto Serif SC','Noto Serif CJK SC','Source Han Serif SC',Georgia,serif" font-size="34" font-weight="900" fill="#161615">Core</text>
+    <text x="24" y="130" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#6B6B65">你的服务器，存一切</text>
+  </g>
+  <g transform="translate(836 120)">
+    <rect width="300" height="160" rx="22" fill="#F6EFE3" stroke="rgba(22,22,21,0.14)"/>
+    <text x="24" y="38" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" fill="#85857E" text-anchor="start" textLength="54.0" lengthAdjust="spacing" xml:space="preserve" >PHONE</text>
+    <text x="24" y="92" font-family="'Songti SC','Noto Serif SC','Noto Serif CJK SC','Source Han Serif SC',Georgia,serif" font-size="34" font-weight="900" fill="#161615">GlintCore</text>
+    <text x="24" y="130" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#6B6B65">安卓 app ＋ 桌面小组件</text>
+  </g>
+  <text x="374" y="212" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="22" fill="#161615" text-anchor="start" textLength="79.2" lengthAdjust="spacing" xml:space="preserve" >-----&gt;</text>
+  <text x="409" y="179" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#161615">放卡</text>
+  <text x="760" y="212" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="22" fill="#161615" text-anchor="start" textLength="79.2" lengthAdjust="spacing" xml:space="preserve" >-----&gt;</text>
+  <text x="795" y="179" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#161615">同步</text>
+  <path d="M986 290 L986 312 Q986 324 974 324 L642 324 Q630 324 630 312 L630 300" fill="none" stroke="#6B6B65" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 9"/>
+  <text x="630" y="304" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="20" fill="#161615" text-anchor="middle" textLength="12.0" lengthAdjust="spacing" xml:space="preserve" >^</text>
+  <text x="808" y="364" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#6B6B65">点击、打勾、编辑、画画</text>
+  <text x="808" y="392" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#6B6B65">传回 Core</text>
+  <path d="M540 290 L540 312 Q540 324 528 324 L226 324 Q214 324 214 312 L214 300" fill="none" stroke="#6B6B65" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 9"/>
+  <text x="214" y="304" font-family="'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="20" fill="#161615" text-anchor="middle" textLength="12.0" lengthAdjust="spacing" xml:space="preserve" >^</text>
+  <text x="377" y="364" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#6B6B65">Core 记进「给 AI 的信箱」</text>
+  <text x="377" y="392" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="20" fill="#6B6B65">AI 下次回复你时顺手读</text>
+</svg>

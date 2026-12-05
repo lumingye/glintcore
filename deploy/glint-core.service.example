@@ -1,0 +1,21 @@
+[Unit]
+Description=Glint Core self-hosted personal content base
+After=network.target
+
+[Service]
+Type=simple
+User=glint-core
+Group=glint-core
+WorkingDirectory=/opt/glint-core
+Environment=NODE_ENV=production
+Environment=GLINT_CORE_DATA_DIR=/var/lib/glint-core
+ExecStart=/usr/bin/node /opt/glint-core/server/index.mjs
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/glint-core
+
+[Install]
+WantedBy=multi-user.target

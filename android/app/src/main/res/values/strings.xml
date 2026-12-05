@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GlintCore</string>
+    <string name="widget_name">GlintCore</string>
+    <string name="widget_desc">AI 往这里放东西</string>
+    <string name="drawing">正在画…</string>
+</resources>

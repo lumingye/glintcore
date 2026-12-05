@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><title>小画板</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-family:serif}
+.card{position:absolute;inset:0;border-radius:22px;background:#fffaf2;overflow:hidden;display:flex;align-items:center;justify-content:center}
+img{width:100%;height:100%;object-fit:contain}
+.hint{text-align:center;color:#a89a86;font-size:clamp(12px,5vmin,16px);line-height:1.7}
+.hint b{display:block;font-weight:normal;color:#1e9c96;font-size:clamp(16px,8vmin,26px)}
+.pen{position:absolute;right:5%;bottom:5%;padding:3px 10px;border-radius:999px;background:rgba(46,143,136,.12);color:#1e9c96;font-size:clamp(10px,3.8vmin,13px)}
+</style></head><body><div class="card" data-edit="edit.html" id="c"></div>
+<script>
+var c=document.getElementById('c'), d=glint.data;
+if(d&&d.img){ var im=new Image(); im.src=d.img; c.appendChild(im); c.insertAdjacentHTML('beforeend','<span class="pen">画</span>'); }
+else c.innerHTML='<div class="hint"><b>点我画画</b>画好了我能看到</div>';
+glint.states=['main'];
+</script></body></html>

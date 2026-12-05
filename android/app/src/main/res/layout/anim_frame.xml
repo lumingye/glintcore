@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 动画的一帧，塞进 widget.xml 里的 ViewFlipper -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/anim_img"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scaleType="fitXY" />

@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>你好</title>
+<style>
+/* 一张最简单的互动卡：两面、一个翻面按钮、一个存进卡片数据的开关、一个链接 */
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:system-ui,sans-serif}
+.face{position:absolute;inset:5%;border-radius:22px;display:none;flex-direction:column;justify-content:space-between;
+  padding:clamp(12px,6vmin,22px);box-sizing:border-box;background:#fbf8f2;color:#2b2a27;box-shadow:0 6px 24px -10px rgba(0,0,0,.35)}
+html:not([data-state]) #front, html[data-state=front] #front, html[data-state=back] #back{display:flex}
+h1{margin:0;font-size:clamp(20px,11vmin,40px);font-weight:600;letter-spacing:.02em}
+p{margin:.4em 0 0;font-size:clamp(12px,5vmin,16px);line-height:1.5;color:#6b675f}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.b{padding:.55em 1em;border-radius:999px;font-size:clamp(12px,4.6vmin,15px);background:#2b2a27;color:#fbf8f2}
+.b.o{background:transparent;color:#2b2a27;box-shadow:inset 0 0 0 1px rgba(43,42,39,.35)}
+.heart{font-size:clamp(28px,16vmin,56px);color:#c9c3b8}
+.heart.on{color:#e0565b}
+a{color:#2b7a78}
+</style></head>
+<body>
+<section id="front" class="face">
+  <div>
+    <h1>你好 👋</h1>
+    <p>这是一张示例卡。点下面的按钮翻到另一面。</p>
+  </div>
+  <div class="row"><span class="b" data-action="flip" data-goto="back">翻过来</span></div>
+</section>
+<section id="back" class="face">
+  <div>
+    <span id="heart" class="heart" data-toggle="liked">♥</span>
+    <p>点爱心，它会记进这张卡的数据（<code>glint.data.liked</code>），AI 也读得到。</p>
+    <p><a href="https://example.com">链接也能点</a></p>
+  </div>
+  <div class="row"><span class="b o" data-action="back" data-goto="front">翻回去</span></div>
+</section>
+<script>
+  glint.states = ["front", "back"];
+  if (glint.data && glint.data.liked) document.getElementById("heart").classList.add("on");
+</script>
+</body></html>

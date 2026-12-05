@@ -1,0 +1,60 @@
+name: release
+
+# 推一个版本标签（比如 v0.1.0）时：用仓库 Secrets 里的签名钥匙打正式包，发到这个标签的 Release。
+# 也可以手动运行，只打包、不发布，用来先试一遍。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: android/phone-ui/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Decode signing key
+        env:
+          KS: ${{ secrets.SCREEN_KEYSTORE_B64 }}
+        run: |
+          test -n "$KS" || { echo "No signing key in Secrets"; exit 1; }
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "SCREEN_STORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+      - name: Build signed APK
+        env:
+          SCREEN_STORE_PASSWORD: ${{ secrets.SCREEN_KEYSTORE_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Name the APK
+        run: |
+          NAME="glintcore-${GITHUB_REF_NAME//\//-}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$NAME"
+          echo "APK=android/$NAME" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glintcore-release-${{ github.run_number }}
+          path: ${{ env.APK }}
+      - name: Publish to the Release
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "GlintCore $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+          gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
