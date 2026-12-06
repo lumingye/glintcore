@@ -39,10 +39,11 @@ DECK=english dlc/study/daily_vocab.sh                      # 先手动跑一次�
 
 ## 每日小知识（`dlc/news`）
 
-每天早上自动换一期，三面：今天的推荐条目、历史上的今天、每日一图。先显示一整张照片，点一下翻到文字，「看全文」弹出一个能上下滑的小窗。
+每天零点自动换一期，三面：今天的推荐条目、历史上的今天、每日一图。先显示一整张照片，点一下翻到文字，「看全文」弹出一个能上下滑的小窗。
 
 - 内容来自维基百科（默认中文，自动转简体），看过的条目会记下来，不会重复。
 - 由服务器上的定时任务生成，换的时候不响，不调用 AI。
+- 定时任务每次把今天和明天两期一起放进卡里，手机到零点自己换，不用等同步。
 
 先给运行脚本的 Python 安装 Pillow，用它缩小图片。下面以 Linux 虚拟环境为例，在仓库根目录执行。
 
@@ -51,6 +52,6 @@ python3 -m venv .work/news-venv
 . .work/news-venv/bin/activate
 python3 -m pip install Pillow
 dlc/news/daily_news.sh                                      # 先手动跑一次，看看效果
-# 每天早上 7 点 05 分自动换（crontab -e）：
+# 每天早上 7 点 05 分生成今天和明天两期（crontab -e）：
 # 5 7 * * * PATH=/path/to/glintcore/.work/news-venv/bin:/usr/local/bin:/usr/bin:/bin /path/to/glintcore/dlc/news/daily_news.sh >> /path/to/glintcore/.work/daily-news.log 2>&1
 ```

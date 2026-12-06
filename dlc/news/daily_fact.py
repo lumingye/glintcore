@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """每日小知识：维基百科当天的推荐条目、历史上的今天、每日一图，排成三面的卡。
 不调用 AI，不花钱。放过的条目记在 .work/out/fact-seen.json，不重复。
-  daily_fact.py <输出文件夹> [--date YYYY-MM-DD] [--lang zh]
+  daily_fact.py <输出文件夹> [--date YYYY-MM-DD] [--days 2] [--lang zh]
+一张卡里放今天和明天两天（--days，默认 2），卡按手机当地日期自己挑。
+卡里用了 new Date()，手机每天零点会自己重画，不用等同步就换成新一天。
 """
 import datetime, hashlib, html, io, json, os, random, sys, urllib.parse, urllib.request
 from PIL import Image
@@ -44,19 +46,11 @@ def save_img(url, path, px=640):
     im.save(path, quality=84, optimize=True)
 
 
-def main():
-    a = sys.argv[1:]
-    out = a[0]
-    date = datetime.date.fromisoformat(a[a.index("--date") + 1]) if "--date" in a else datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
-    lang = a[a.index("--lang") + 1] if "--lang" in a else "zh"
-    seen = json.load(open(SEEN)) if os.path.exists(SEEN) else {}
-    if isinstance(seen, list):
-        seen = {t: "" for t in seen}
+def collect(date, out, lang, seen):
+    """取一天的三篇，图存成 <日期>-xxx.jpg。返回 (faces, full)。"""
     used = lambda t: t in seen and seen[t] != str(date)  # 同一天重跑不算重复
     feed = get(f"https://api.wikimedia.org/feed/v1/wikipedia/{lang}/featured/{date:%Y/%m/%d}")
-    os.makedirs(out, exist_ok=True)
-    for f in os.listdir(out):
-        os.remove(os.path.join(out, f))
+    pre = f"{date:%m%d}-"
     faces = []
     full = {}  # 弹窗里看的全文
     rnd = random.Random(str(date))
@@ -78,8 +72,8 @@ def main():
         img = None
         if s.get("thumbnail", {}).get("source"):
             try:
-                save_img(s["thumbnail"]["source"], os.path.join(out, "fact.jpg"))
-                img = "fact.jpg"
+                save_img(s["thumbnail"]["source"], os.path.join(out, pre + "fact.jpg"))
+                img = pre + "fact.jpg"
             except Exception:
                 pass
         text = s["extract"]
@@ -97,8 +91,8 @@ def main():
         pg = next(p for p in ev["pages"] if p.get("thumbnail"))
         img = None
         try:
-            save_img(pg["thumbnail"]["source"], os.path.join(out, "day.jpg"), 480)
-            img = "day.jpg"
+            save_img(pg["thumbnail"]["source"], os.path.join(out, pre + "day.jpg"), 480)
+            img = pre + "day.jpg"
         except Exception:
             pass
         dtext = zh(ev.get("text", ""))
@@ -111,46 +105,92 @@ def main():
     src = (im.get("thumbnail") or {}).get("source")
     if src:
         try:
-            save_img(src, os.path.join(out, "pic.jpg"), 720)
+            save_img(src, os.path.join(out, pre + "pic.jpg"), 720)
             desc = (im.get("description") or {}).get("text", "")
             full["pic"] = desc
-            faces.append(("pic", "每日一图", (im.get("artist") or {}).get("text", "")[:40], desc[:160], "pic.jpg"))
+            faces.append(("pic", "每日一图", (im.get("artist") or {}).get("text", "")[:40], desc[:160], pre + "pic.jpg"))
         except Exception:
             pass
 
-    if not faces:
-        raise SystemExit("今天的内容一样都没取到")
+    return faces, full
+
+
+def render(days):
+    """days: [(date, faces, full)]。每天一个 .day 外壳，卡按手机日期挑一天显示。"""
+    css, body, names, secs = [], [], [], []
+    for date, faces, full in days:
+        dk = f"d{date:%Y%m%d}"
+        b = []
+        for k, tag, title, text, img in faces:
+            if img and k not in names:
+                names.append(k)
+            if k + "-t" not in names:
+                names.append(k + "-t")
+        first = {f[0]: (f[0] if f[4] else f[0] + "-t") for f in faces}
+        order = [f[0] for f in faces]
+        for i, (k, tag, title, text, img) in enumerate(faces):
+            nxt = first[order[(i + 1) % len(order)]]
+            no = f"<span>{i + 1}/{len(faces)}</span>"
+            if img:
+                css.append(f"html[data-state={k}] .{k}{{display:flex}}")
+                b.append(
+                    f'<div class="f ph {k}" data-action="text" data-goto="{k}-t">'
+                    f'<div class="bg" style="background-image:url({img})"></div><div class="im" style="background-image:url({img})"></div>'
+                    f'<div class="cap"><div class="tag">{html.escape(tag)}{no}</div><div class="t">{html.escape(title)}</div></div></div>'
+                )
+            css.append(f"html[data-state={k}-t] .{k}-t{{display:flex}}")
+            b.append(
+                f'<div class="f tf {k}-t"><div class="tx" data-edit="read.html#{dk}-{k}">'
+                f'<div class="tag">{html.escape(tag)}{no}</div>'
+                f'<div class="t">{html.escape(title)}</div><div class="p">{html.escape(text)}</div></div>'
+                f'<div class="row"><span class="b" data-edit="read.html#{dk}-{k}">看全文</span>'
+                f'<span class="src">维基百科 · CC BY-SA</span>'
+                f'<span class="b hot" data-action="next" data-goto="{nxt}">下一篇 ›</span></div></div>'
+            )
+            secs.append(
+                f'<section id="{dk}-{k}">' + (f'<img src="{img}">' if img else "")
+                + f'<div class="tag">{html.escape(tag)}</div><h1>{html.escape(title)}</h1>'
+                + "".join(f"<p>{html.escape(x)}</p>" for x in full.get(k, text).split("\n\n") if x.strip())
+                + "</section>"
+            )
+        body.append(f'<div class="day" data-d="{date}">' + "".join(b) + "</div>")
+    css = list(dict.fromkeys(css))
+    return css, body, names, secs
+
+
+def main():
+    a = sys.argv[1:]
+    out = a[0]
+    date = datetime.date.fromisoformat(a[a.index("--date") + 1]) if "--date" in a else datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
+    lang = a[a.index("--lang") + 1] if "--lang" in a else "zh"
+    ndays = int(a[a.index("--days") + 1]) if "--days" in a else 2
+    seen = json.load(open(SEEN)) if os.path.exists(SEEN) else {}
+    if isinstance(seen, list):
+        seen = {t: "" for t in seen}
+    os.makedirs(out, exist_ok=True)
+    for f in os.listdir(out):
+        os.remove(os.path.join(out, f))
+    days = []
+    for i in range(ndays):
+        d = date + datetime.timedelta(days=i)
+        try:
+            faces, full = collect(d, out, lang, seen)
+        except Exception as e:
+            if i == 0:
+                raise
+            print(f"{d}: 没取到（{e}），只放前面几天")
+            break
+        if faces:
+            days.append((d, faces, full))
+        elif i == 0:
+            raise SystemExit("今天的内容一样都没取到")
+    css, body, names, secs = render(days)
     # 要能看全，先看照片。小组件是画好的图滑不动，
     # 所以每篇两面：先是整张照片（不裁，模糊底衬），点一下看文字；文字点一下弹出能上下滑的全文。
-    css, body, names = [], [], []
-    for k, tag, title, text, img in faces:
-        if img:
-            names.append(k)
-        names.append(k + "-t")
-    first = {f[0]: (f[0] if f[4] else f[0] + "-t") for f in faces}
-    order = [f[0] for f in faces]
-    for i, (k, tag, title, text, img) in enumerate(faces):
-        nxt = first[order[(i + 1) % len(order)]]
-        no = f"<span>{i + 1}/{len(faces)}</span>"
-        if img:
-            css.append(f"html[data-state={k}] .{k}{{display:flex}}")
-            body.append(
-                f'<div class="f ph {k}" data-action="text" data-goto="{k}-t">'
-                f'<div class="bg" style="background-image:url({img})"></div><div class="im" style="background-image:url({img})"></div>'
-                f'<div class="cap"><div class="tag">{html.escape(tag)}{no}</div><div class="t">{html.escape(title)}</div></div></div>'
-            )
-        css.append(f"html[data-state={k}-t] .{k}-t{{display:flex}}")
-        body.append(
-            f'<div class="f tf {k}-t"><div class="tx" data-edit="read.html#{k}">'
-            f'<div class="tag">{html.escape(tag)}{no}</div>'
-            f'<div class="t">{html.escape(title)}</div><div class="p">{html.escape(text)}</div></div>'
-            f'<div class="row"><span class="b" data-edit="read.html#{k}">看全文</span>'
-            f'<span class="src">维基百科 · CC BY-SA</span>'
-            f'<span class="b hot" data-action="next" data-goto="{nxt}">下一篇 ›</span></div></div>'
-        )
     page = f"""<!doctype html><html><head><meta charset="utf-8"><title>每日小知识</title><style>
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{width:100%;height:100%;overflow:hidden;background:transparent;font-family:serif}}
+.day{{position:absolute;inset:0;display:none}}.day.on{{display:block}}
 .f{{position:absolute;inset:0;border-radius:22px;overflow:hidden;background:#fbf8f2;color:#2f2b27;display:none;flex-direction:column}}
 .ph .bg{{position:absolute;inset:-10%;background:center/cover no-repeat;filter:blur(18px) brightness(.85)}}
 .ph .im{{position:absolute;inset:0;background:center/contain no-repeat}}
@@ -166,14 +206,10 @@ html,body{{width:100%;height:100%;overflow:hidden;background:transparent;font-fa
 .b.hot{{background:#b07a3c;color:#fbf8f2}}
 .src{{flex:1;text-align:center;font-size:clamp(7px,2.6vmin,9px);color:#b5aa98}}
 {"".join(css)}
-</style></head><body>{"".join(body)}<script>glint.states={json.dumps(names)};</script></body></html>"""
-    secs = "".join(
-        f'<section id="{k}">' + (f'<img src="{img}">' if img else "")
-        + f'<div class="tag">{html.escape(tag)}</div><h1>{html.escape(title)}</h1>'
-        + "".join(f"<p>{html.escape(x)}</p>" for x in full.get(k, text).split("\n\n") if x.strip())
-        + "</section>"
-        for k, tag, title, text, img in faces
-    )
+</style></head><body>{"".join(body)}<script>
+(function(){{var t=new Date(),p=function(n){{return(n<10?'0':'')+n}},k=t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate());
+var ds=[].slice.call(document.querySelectorAll('.day')),on=ds.filter(function(d){{return d.getAttribute('data-d')<=k}}).pop()||ds[0];on.classList.add('on');}})();
+glint.states={json.dumps(names)};</script></body></html>"""
     read = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全文</title><style>
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{background:#fbf8f2;color:#2f2b27;font-family:serif}}
@@ -187,12 +223,13 @@ p{{font-size:15.5px;line-height:1.75;color:#4d463e;margin-bottom:12px}}
 .src{{font-size:11px;color:#b5aa98;margin-top:18px}}
 </style></head><body>{secs}<div class="src">图文：维基百科 · CC BY-SA</div>
 <button class="x" onclick="glint.close()">关上</button>
-<script>var k=(location.hash||'#{order[0]}').slice(1),e=document.getElementById(k)||document.querySelector('section');e.classList.add('on');</script></body></html>"""
+<script>var k=(location.hash||'#').slice(1),e=document.getElementById(k)||document.querySelector('section');e.classList.add('on');</script></body></html>"""
     open(os.path.join(out, "read.html"), "w", encoding="utf-8").write(read)
     open(os.path.join(out, "index.html"), "w", encoding="utf-8").write(page)
     os.makedirs(os.path.dirname(SEEN), exist_ok=True)
     json.dump(dict(list(seen.items())[-2000:]), open(SEEN, "w"), ensure_ascii=False)
-    print(f"{date}: " + " / ".join(f"{f[1]}「{f[2]}」" for f in faces))
+    for d, faces, _ in days:
+        print(f"{d}: " + " / ".join(f"{f[1]}「{f[2]}」" for f in faces))
 
 
 if __name__ == "__main__":
