@@ -320,7 +320,7 @@ python3 -I cards/tools/card.py put cards/todo
 
    MCP 一连上只列 8 个常用工具，其余的（提醒、历史、素材、学习等）收在 `advanced` 后面：不带参数先列出这把钥匙能做什么、每个工具的名字和一句话，要用哪个再 `describe` 看参数。
 
-3. **信箱**：你在手机上做了什么、到点该说什么，都记进「给 AI 的信箱」，等 AI 下次回复你时顺手读，不会在你没说话时把它叫起来。想让 AI 自己醒过来，可以自己接（Core 不带这个功能）。信箱里的消息读过只标已读、不会删，一直留在服务器上；想要阅后即焚，需要自己补。用 Claude Code 的话，把 `tools/agent-hooks/claude-code-inbox-hook.py` 设成 `UserPromptSubmit` 钩子；给钩子设置 `GLINT_CORE_TOKEN_FILE` 指向独立 AI 钥匙文件，远程连接另设 `GLINT_CORE_URL`。提醒也可以跟着卡片走。
+3. **信箱**：你在手机上做了什么、到点该说什么，都记进「给 AI 的信箱」，等 AI 下次回复你时顺手读，不会在你没说话时把它叫起来。想让 AI 自己醒过来，可以自己接（Core 不带这个功能）。信箱消息由钩子注入 AI 的上下文，读完会一直留在对话里占空间；想要阅后即焚（读完就从上下文里拿掉），需要按自己的 AI 客户端自己补。用 Claude Code 的话，把 `tools/agent-hooks/claude-code-inbox-hook.py` 设成 `UserPromptSubmit` 钩子；给钩子设置 `GLINT_CORE_TOKEN_FILE` 指向独立 AI 钥匙文件，远程连接另设 `GLINT_CORE_URL`。提醒也可以跟着卡片走。
 
    叫醒任务怎么省钱、钩子的筛选变量（`GLINT_INBOX_WHERE`、`GLINT_INBOX_FILTER`）、配置例子，以及 `rules` / `screen_rule_set` 的用法，见 [AI 信箱和钩子](docs/ai-inbox.md)。
 
