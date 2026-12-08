@@ -365,18 +365,11 @@ These are figures one tester recorded while actually putting up and editing card
 |---|---|---|
 | `server/`, `test/`, `package.json` | **Core**: the server | [docs/CORE.md](docs/CORE.md) |
 | `android/` | **GlintCore**: the Android app and home-screen widgets | [android/README.md](android/README.md) |
-| `cards/` | Sample cards, and the tools for putting up and making cards | [cards/README.md](cards/README.md) |
+| `cards/` | Sample cards, and the tools for putting up and making cards | [cards/README.md](cards/README.md), [card types and tested limits](docs/cards-and-limits.md) |
 | `dlc/` | Optional extensions: word cards, daily fact | [Optional extensions notes](docs/optional-extensions.md) |
 | `deploy/` | Example configs for nginx and systemd | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [deployment notes](docs/deploy-options.md) |
 | `tools/agent-hooks/` | The hook for Claude Code to read the mailbox | [AI mailbox and hooks](docs/ai-inbox.md) |
 | `docs/clients/` | Notes on connecting Codex and other AIs | |
-
-More notes (in Chinese):
-
-- [docs-deployment.md](docs/deploy-options.md)
-- [docs-optional-extensions.md](docs/optional-extensions.md)
-- [docs-cards-and-limits.md](docs/cards-and-limits.md)
-- [docs-ai-inbox.md](docs/ai-inbox.md)
 
 ---
 

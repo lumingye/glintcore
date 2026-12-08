@@ -365,18 +365,11 @@ python3 -I cards/tools/card.py put cards/todo
 |---|---|---|
 | `server/`、`test/`、`package.json` | **Core**：服务器 | [docs/CORE.md](docs/CORE.md) |
 | `android/` | **GlintCore**：安卓 app 和桌面小组件 | [android/README.md](android/README.md) |
-| `cards/` | 示例卡片，和放卡、做卡的工具 | [cards/README.md](cards/README.md) |
+| `cards/` | 示例卡片，和放卡、做卡的工具 | [cards/README.md](cards/README.md)、[卡片类型和实测上限](docs/cards-and-limits.md) |
 | `dlc/` | 可选扩展：单词卡、每日小知识 | [可选扩展说明](docs/optional-extensions.md) |
 | `deploy/` | nginx 和 systemd 的配置示例 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)、[部署说明](docs/deploy-options.md) |
 | `tools/agent-hooks/` | Claude Code 读信箱的钩子 | [AI 信箱和钩子](docs/ai-inbox.md) |
 | `docs/clients/` | 接 Codex 等别的 AI 的说明 | |
-
-更多说明：
-
-- [docs-deployment.md](docs/deploy-options.md)
-- [docs-optional-extensions.md](docs/optional-extensions.md)
-- [docs-cards-and-limits.md](docs/cards-and-limits.md)
-- [docs-ai-inbox.md](docs/ai-inbox.md)
 
 ---
 
