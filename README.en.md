@@ -1,7 +1,7 @@
 [中文](README.md) | English
 
 <h1 align="center">
-  <img src="docs/images/hero.svg" width="100%" alt="GlintCore: let your AI leave things on your phone's home screen. A self-hosted Android home-screen widget system.">
+  <img src="docs/images/hero.en.svg" width="100%" alt="GlintCore: let your AI leave things on your phone's home screen. A self-hosted Android home-screen widget system.">
 </h1>
 
 **Let your AI leave things on your phone's home screen.**
@@ -15,11 +15,14 @@ your AI puts "cards" on your own server, and the widgets on your phone's home sc
 Cards can be tapped, flipped, and edited. What you do on the phone goes back to the server, and the AI can read it.
 
 For now it is **Android only**.
+The app's interface is currently in Chinese only; an English version is planned. If you can't wait, you can ask your AI to translate the interface strings and build the app yourself (see step 3, "You can also build it yourself").
 The server side is called **Core**; the app and home-screen widgets on the phone are also called GlintCore.
 
 <p align="center"><img src="docs/images/cards-preview.png" width="100%" alt="Bundled cards: to-do, word card, daily fact (photo side and text side)"></p>
+<p align="center"><sub>Bundled sample cards: to-do, word card, and daily fact (card text is in Chinese in the sample data).</sub></p>
 
 <p align="center"><img src="docs/images/app-screens.png" width="100%" alt="The phone app: pairing, widget list, choosing a card for a widget"></p>
+<p align="center"><sub>The phone app: pairing, widget list, and choosing a card for a widget (app UI in Chinese).</sub></p>
 
 <sub>The sample images are generated from sample data: the cards are drawn by the app's bundled card runtime script (`glint.js`) at a 340×180 dp widget size, and the app screens are the same admin UI packaged into the APK (`android/phone-ui`). Both were rendered in a desktop browser. They are not screenshots of a real phone's home screen.</sub>
 
@@ -97,7 +100,7 @@ In the author's single-user daily setup, 1 core is enough to run it, and the ser
 
 Do these 6 steps in order and the first to-do card you can tick off will appear on your home screen. If you only want to confirm the server can hold cards, you can pause after step 1.
 
-<p align="center"><img src="docs/images/steps.svg" width="100%" alt="The six steps to get started: 1 start Core, 2 make it reachable from the phone, 3 install the app and pair, 4 put a widget on the home screen, 5 calibrate the screen, 6 put up your first card. If you just want to try putting up a card, step 1 is enough."></p>
+<p align="center"><img src="docs/images/steps.en.svg" width="100%" alt="The six steps to get started: 1 start Core, 2 make it reachable from the phone, 3 install the app and pair, 4 put a widget on the home screen, 5 calibrate the screen, 6 put up your first card. If you just want to try putting up a card, step 1 is enough."></p>
 
 ### 1. Start the server
 
@@ -183,6 +186,7 @@ Go back to the phone's home screen, long-press an empty spot or pinch with two f
 On some phones, the widget size the launcher reports to the app differs from the real size. When the size is reported wrong, the picture is shrunk, blank strips appear at the edges, and the text comes out too small.
 
 <p align="center"><img src="docs/images/calibrate.png" width="70%" alt="The calibration card: tick marks on all four sides touch the widget's edges, and the dashed circle is a true circle"></p>
+<p align="center"><sub>The calibration card.</sub></p>
 
 1. Put up the calibration card:
 
@@ -224,7 +228,7 @@ They're all in `cards/`. Take them and use them as they are, or modify them to y
 - **Sketchpad** (`cards/sketch`): doodle in a small window that pops up over your home screen, and the drawing is pasted onto the widget when you finish. The AI can fetch the drawing back to look at it.
 
 <p align="center"><img src="docs/images/real-device.png" width="80%" alt="Real-device screenshot: on the left, the sketchpad and to-do widgets on the home screen; on the right, the drawing pad that pops up when you tap Draw"></p>
-<p align="center"><sub>Real-device screenshot. Left: the sketchpad and to-do on the home screen. Right: the drawing pad that pops up when you tap "Draw".</sub></p>
+<p align="center"><sub>Real-device screenshot. Left: the sketchpad and to-do on the home screen. Right: the drawing pad that pops up when you tap "Draw". (App UI in Chinese.)</sub></p>
 
 Cards are web pages. Ordinary cards, date-switched cards, scheduled cards, and study cards are recognized differently and follow different rules; see [card types and tested limits](docs/cards-and-limits.md#不同类型的卡规则不一样) for details.
 
@@ -271,7 +275,7 @@ Screenshot cards, web-status cards, and one-time cards (unwrapping a gift, scrat
 
 ## How the pieces fit together
 
-<p align="center"><img src="docs/images/how-it-works.svg" width="100%" alt="Whoever writes the cards (you or your AI) puts them on Core (your server); GlintCore on the phone (the Android app and home-screen widgets) syncs and draws them; taps, ticks, edits, and drawings go back to Core, get recorded in the mailbox for the AI, and the AI reads them in passing the next time it replies to you."></p>
+<p align="center"><img src="docs/images/how-it-works.en.svg" width="100%" alt="Whoever writes the cards (you or your AI) puts them on Core (your server); GlintCore on the phone (the Android app and home-screen widgets) syncs and draws them; taps, ticks, edits, and drawings go back to Core, get recorded in the mailbox for the AI, and the AI reads them in passing the next time it replies to you."></p>
 
 <details>
 <summary>Text version of the flow chart</summary>
