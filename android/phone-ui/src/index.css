@@ -98,3 +98,16 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-glint-pulse, .animate-subtle-orbit { animation: none; }
 }
+
+/* English UI: put the Latin faces first (the CJK faces stay as fallback). */
+html:is([lang='en'], [lang='de'], [lang='fr'], [lang='es']) {
+  --font-sans: Roboto, -apple-system, BlinkMacSystemFont, 'Noto Sans SC Variable', sans-serif;
+  --font-serif: 'Cormorant Garamond Variable', Georgia, 'Noto Serif SC Variable', serif;
+}
+
+/* Japanese, Korean, Traditional Chinese: the bundled faces are Simplified-Chinese shaped (and have no Hangul),
+   so let the phone's own CJK font go first and keep the bundled ones as fallback. */
+html:is([lang='ja'], [lang='ko'], [lang='zh-TW']) {
+  --font-sans: system-ui, sans-serif, 'Noto Sans SC Variable';
+  --font-serif: serif, 'Noto Serif SC Variable';
+}

@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- 卡片数据：{"word":"雪","note":"今天下雪了"}；字多于两个会自动缩小。 --><html><head><meta charset="utf-8"><title>One word</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-family:serif}
+.card{position:absolute;inset:0;border-radius:clamp(10px,14vmin,22px);background:#f6efe3;color:#3a3530;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;text-align:center;padding:6vmin}
+.big{font-size:44vmin;line-height:1;font-weight:bold;color:#1e9c96}
+.sub{font-size:clamp(8px,11vmin,15px);color:#8a7d6b;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+html[data-size=mini] .sub{font-size:13vmin}
+.big{font-size:52vmin;color:#3a3530}.big.long{font-size:26vmin}</style></head><body><div class="card"><div class="big" id="w"></div><div class="sub" id="s"></div></div>
+<script>
+var d=(glint.data)||{};
+var w=d.word||'Snow',el=document.getElementById('w');el.textContent=w;if(w.length>2)el.className='big long';
+document.getElementById('s').textContent=d.note===undefined?'it snowed today':d.note;
+glint.states=['main'];
+</script></body></html>

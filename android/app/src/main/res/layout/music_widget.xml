@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 正在播放的小组件，样子跟着 app：玻璃底、圆角封面、等宽小字、lucide 线条图标、深色圆形播放键 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/m_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/music_widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="10dp"
+    android:paddingTop="9dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="9dp">
+
+    <ImageView
+        android:id="@+id/m_cover"
+        android:layout_width="54dp"
+        android:layout_height="54dp"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/music_cover_empty" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="11dp"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/m_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:singleLine="true"
+            android:textColor="@color/music_text"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/m_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:textColor="@color/music_text2"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:id="@+id/m_progress_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical">
+
+            <ProgressBar
+                android:id="@+id/m_bar"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:max="100"
+                android:progressDrawable="@drawable/music_bar" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:orientation="horizontal">
+
+                <Chronometer
+                    android:id="@+id/m_time"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/music_text3"
+                    android:textSize="9.5sp" />
+
+                <TextView
+                    android:id="@+id/m_total"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/music_text3"
+                    android:textSize="9.5sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/m_controls"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/m_prev"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@null"
+            android:contentDescription="@string/music_prev"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/music_ic_prev" />
+
+        <ImageButton
+            android:id="@+id/m_play"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="2dp"
+            android:background="@drawable/music_play_bg"
+            android:contentDescription="@string/music_play"
+            android:padding="11dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/music_ic_play" />
+
+        <ImageButton
+            android:id="@+id/m_next"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@null"
+            android:contentDescription="@string/music_next"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/music_ic_next" />
+    </LinearLayout>
+</LinearLayout>

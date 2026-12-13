@@ -15,10 +15,17 @@ export interface PhoneState {
   chimeOnPush: boolean;
   notifyBar: boolean;
   quietHours: boolean;
+  musicTell?: boolean;
   exactAlarms: boolean;
   scaleX: number;
   scaleY: number;
   diagnostics: [string, string][];
+  /** Language the Android side resolved: 'en' (fallback), 'zh', 'zh-Hant', 'ja', 'ko', 'de', 'fr', 'es'. */
+  lang?: import('./i18n').Lang;
+  /** What the user picked in Settings: 'system' or a tag from LANG_CHOICES ('en', 'zh-Hans', …). */
+  langChoice?: string;
+  /** The server has music switched on (GLINT_DLC=music): show the music tab. */
+  music?: boolean;
 }
 
 export type PhoneAction =
@@ -27,9 +34,16 @@ export type PhoneAction =
   | { type: 'widget'; id: string; manager?: ManagerMode; cardId?: string }
   | { type: 'card'; id: string; discarded: boolean }
   | { type: 'rule'; id: string; enabled: boolean }
-  | { type: 'setting'; name: 'chimeOnPush' | 'notifyBar' | 'quietHours'; value: boolean }
+  | { type: 'setting'; name: 'chimeOnPush' | 'notifyBar' | 'quietHours' | 'musicTell'; value: boolean }
   | { type: 'agentName'; value: string }
-  | { type: 'calibrate'; x: number; y: number };
+  | { type: 'lang'; value: string }
+  | { type: 'calibrate'; x: number; y: number }
+  | { type: 'musicHello' | 'musicToggle' | 'musicNext' | 'musicPrev' }
+  | { type: 'musicList' | 'musicLyric'; id: string }
+  | { type: 'musicPlay'; listId: string; index?: number; shuffle?: boolean }
+  | { type: 'musicSeek'; ms: number }
+  | { type: 'musicRepeat'; value: number }
+  | { type: 'musicShuffle'; value: boolean };
 
 declare global {
   interface Window {
@@ -37,6 +51,10 @@ declare global {
     glintPhoneUpdate?: (json: string) => void;
     glintPhoneMessage?: (message: string) => void;
     glintPhoneBack?: () => boolean;
+    /** Android pushes music data here: { kind: 'lists' | 'list' | 'state' | 'lyric', ... }. */
+    glintMusicUpdate?: (json: string) => void;
+    /** Android asks the UI to open a page (the music widget opens 'music'). */
+    glintPhoneOpen?: (page: string) => void;
   }
 }
 

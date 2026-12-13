@@ -28,7 +28,7 @@ class LinkActivity : Activity() {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (e: ActivityNotFoundException) {
-                Toast.makeText(this, "没有能打开链接的应用", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, Lang.s(this, R.string.toast_no_app), Toast.LENGTH_SHORT).show()
             }
         }
         finish()

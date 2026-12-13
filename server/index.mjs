@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoreApp } from "./core.mjs";
+import { musicRoute } from "./core/music.mjs";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url))),
   dataDir = resolve(process.env.GLINT_CORE_DATA_DIR || join(root, ".work", "data")),
   host =
@@ -869,6 +870,7 @@ async function handle(req, res) {
     if (url.pathname.startsWith("/api/screen/") || url.pathname.startsWith("/api/agent/")) {
       if (await screenRoute(req, res, url)) return;
     }
+    if (await musicRoute(req, res, url, { app, auth, send, parseBody })) return;
     if (url.pathname === "/api/credentials" && req.method === "POST") {
       const actor = auth(req, "admin"),
         body = await parseBody(req);

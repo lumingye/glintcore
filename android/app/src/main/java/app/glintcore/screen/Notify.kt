@@ -31,8 +31,8 @@ object Notify {
         }
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (!nm.areNotificationsEnabled()) return false
-        if (nm.getNotificationChannel("reminders") == null) {
-            nm.createNotificationChannel(NotificationChannel("reminders", "按时提醒", NotificationManager.IMPORTANCE_DEFAULT))
+        run {
+            nm.createNotificationChannel(NotificationChannel("reminders", Lang.s(ctx, R.string.channel_reminders), NotificationManager.IMPORTANCE_DEFAULT))
         }
         if (nm.getNotificationChannel("reminders")?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val open = PendingIntent.getActivity(
@@ -40,7 +40,7 @@ object Notify {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val n = Notification.Builder(ctx, "reminders")
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_stat_glint)
             .setContentTitle(text)
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -58,11 +58,11 @@ object Notify {
     fun updated(ctx: Context, title: String) {
         if (!on(ctx) || !allowed(ctx)) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(CHANNEL) == null) {
+        run {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "卡片更新", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel(CHANNEL, Lang.s(ctx, R.string.channel_updates), NotificationManager.IMPORTANCE_DEFAULT).apply {
                     setSound(null, null)
-                    description = "${CardSync.agentName(ctx)} 放的东西换上桌面时提醒一下"
+                    description = Lang.s(ctx, R.string.channel_updates_desc, CardSync.agentName(ctx))
                 },
             )
         }
@@ -71,8 +71,8 @@ object Notify {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val n = Notification.Builder(ctx, CHANNEL)
-            .setSmallIcon(android.R.drawable.star_on)
-            .setContentTitle("${CardSync.agentName(ctx)} 放了新东西")
+            .setSmallIcon(R.drawable.ic_stat_glint)
+            .setContentTitle(Lang.s(ctx, R.string.notify_new_title, CardSync.agentName(ctx)))
             .setContentText(title)
             .setContentIntent(open)
             .setAutoCancel(true)

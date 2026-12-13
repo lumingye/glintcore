@@ -11,6 +11,7 @@ import { backupMethods } from "./backup.mjs";
 import { voiceMethods } from "./voice.mjs";
 import { ensureScreenCardTables, screenCardMethods } from "./screen-cards.mjs";
 import { ensureAgentTables, agentMethods } from "./agent-notes.mjs";
+import { ensureMusicTables, musicMethods } from "./music.mjs";
 export class CoreApp {
   // dlc：可选的扩展，默认都不开。GLINT_DLC=study 打开学习（单词卡、遗忘曲线、学没学的提醒）
   constructor({ dbPath, clock = () => Date.now(), id = () => randomUUID(), dlc = process.env.GLINT_DLC || "" } = {}) {
@@ -24,11 +25,17 @@ export class CoreApp {
     this.db = new DatabaseSync(this.dbPath);
     this.db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     this.migrate();
+    // GLINT_DLC=music 打开音乐。来源是单独的文件（music-netease.mjs），拿掉它音乐就没有歌，别的照常。
+    if (this.dlc.has("music") && process.env.GLINT_MUSIC_SOURCE !== "none")
+      import("./music-netease.mjs")
+        .then((m) => (this.musicSource ??= m.createNeteaseSource()))
+        .catch(() => {});
   }
   migrate() {
     migrate(this.db);
     ensureScreenCardTables(this.db);
     ensureAgentTables(this.db);
+    ensureMusicTables(this.db);
   }
   close() {
     this.db.close();
@@ -69,7 +76,7 @@ export class CoreApp {
       ok: true,
       version: "0.4.0",
       schemaVersion: SCHEMA_VERSION,
-      modules: ["app", "storage", "auth-audit", "assets", "screen-cards", "screen-data", "agent-inbox", "rules", "http", "mcp", ...(this.dlc.has("study") ? ["study", "fsrs", "card-voice"] : [])],
+      modules: ["app", "storage", "auth-audit", "assets", "screen-cards", "screen-data", "agent-inbox", "rules", "http", "mcp", ...(this.dlc.has("study") ? ["study", "fsrs", "card-voice"] : []), ...(this.dlc.has("music") ? ["music"] : [])],
       dlc: [...this.dlc],
       now: this.clock(),
     };
@@ -85,4 +92,5 @@ Object.assign(
   voiceMethods,
   screenCardMethods,
   agentMethods,
+  musicMethods,
 );

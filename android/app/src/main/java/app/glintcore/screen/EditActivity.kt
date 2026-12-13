@@ -36,12 +36,22 @@ class EditActivity : Activity() {
         CardSync.afterTap(applicationContext)
         widgetId = intent.getIntExtra(EXTRA_ID, -1)
         val path = intent.getStringExtra(EXTRA_PATH).orEmpty()
+        val openId = intent.getStringExtra(EXTRA_CARD)
         val c = CardSync.content(applicationContext, widgetId)
-        if (c.cardId == null || path.isBlank() || path.contains("..")) {
+        // data-open：打开的是另一张卡的首页，不是这张卡里的编辑页
+        val target = openId?.let { id -> CardSync.activeCards(applicationContext).firstOrNull { it.id == id } }
+        if (openId != null && target == null) {
+            Store.log(applicationContext, "#$widgetId 想打开卡 $openId，但它现在不在可显示的名单里")
             finish()
             return
         }
-        cardId = c.cardId
+        if (target == null && (c.cardId == null || path.isBlank() || path.contains(".."))) {
+            finish()
+            return
+        }
+        cardId = target?.id ?: c.cardId!!
+        val rev = target?.rev ?: c.rev
+        if (target != null) CardSync.recordTap(applicationContext, c, "open:${target.id}", Store.prefs(applicationContext).getString("state_$widgetId", null) ?: "")
         val dm = resources.displayMetrics
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.setBackgroundDrawable(GradientDrawable().apply {
@@ -63,6 +73,10 @@ class EditActivity : Activity() {
                 AssetServer.serve(applicationContext, request.url)
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (target != null) view.evaluateJavascript("window.glint&&glint.__live&&glint.__live()", null)
+            }
         }
         setContentView(FrameLayout(this).apply {
             clipToOutline = true
@@ -71,8 +85,16 @@ class EditActivity : Activity() {
         })
         // 弹窗样式会按内容缩小，所以放好内容以后再定大小
         window.setLayout((dm.widthPixels * 0.94).toInt(), (dm.heightPixels * 0.72).toInt())
-        wv.loadUrl("https://${AssetServer.HOST}/cards/${c.cardId}/${c.rev}/$path")
-        Store.log(applicationContext, "#$widgetId 打开编辑页 $path")
+        if (target != null) {
+            // 按弹窗的真实大小（dp）画，卡片据此用合适的档位
+            val gw = (dm.widthPixels * 0.94 / dm.density).toInt()
+            val gh = (dm.heightPixels * 0.72 / dm.density).toInt()
+            wv.loadUrl("https://${AssetServer.HOST}/cards/$cardId/$rev/index.html?gw=$gw&gh=$gh")
+            Store.log(applicationContext, "#$widgetId 弹窗打开卡 $cardId")
+        } else {
+            wv.loadUrl("https://${AssetServer.HOST}/cards/$cardId/$rev/$path")
+            Store.log(applicationContext, "#$widgetId 打开编辑页 $path")
+        }
     }
 
     override fun onDestroy() {
@@ -109,6 +131,20 @@ class EditActivity : Activity() {
     companion object {
         private const val EXTRA_ID = "id"
         private const val EXTRA_PATH = "path"
+        private const val EXTRA_CARD = "card"
+
+        /** data-open：弹窗里整张打开另一张卡 */
+        fun openCard(ctx: Context, widgetId: Int, idx: Int, cardId: String): PendingIntent {
+            val i = Intent(ctx, EditActivity::class.java)
+                .setData(Uri.parse("glint-screen://open/$widgetId/$idx"))
+                .putExtra(EXTRA_ID, widgetId)
+                .putExtra(EXTRA_CARD, cardId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            return PendingIntent.getActivity(
+                ctx, 80_000 + widgetId * 16 + idx, i,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         fun intent(ctx: Context, widgetId: Int, idx: Int, path: String): PendingIntent {
             val i = Intent(ctx, EditActivity::class.java)

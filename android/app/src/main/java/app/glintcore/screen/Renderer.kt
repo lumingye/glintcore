@@ -36,6 +36,14 @@ class RenderResult(
 object AssetServer {
     const val HOST = "screen.glint"
     const val SPIKE_URL = "https://screen.glint/spike/index.html"
+    const val SPIKE_URL_EN = "https://screen.glint/spike/index.en.html"
+
+    /** Welcome card for a language code from [Lang.code]: index.html is Chinese, the rest are index.<code>.html. */
+    fun spikeUrl(code: String): String = when (code) {
+        "zh" -> SPIKE_URL
+        "en", "zh-Hant", "ja", "ko", "de", "fr", "es" -> "https://screen.glint/spike/index.$code.html"
+        else -> SPIKE_URL_EN
+    }
 
     private fun mime(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
         "html", "htm" -> "text/html"
@@ -63,17 +71,34 @@ object AssetServer {
     private val VIEWPORT_RE = Regex("<meta[^>]+name\\s*=\\s*[\"']?viewport", RegexOption.IGNORE_CASE)
 
     /** 卡片不用自己写运行时和视口：缺什么补什么，插在 <head> 最前面。 */
-    fun prepareHtml(html: String, dataJson: String? = null): String {
+    fun prepareHtml(html: String, dataJson: String? = null, wDp: Int? = null, hDp: Int? = null): String {
         val add = buildString {
             if (!VIEWPORT_RE.containsMatchIn(html)) append(VIEWPORT_TAG)
-            // 卡片自己的数据：glint.data（运行时会保留它）
-            if (dataJson != null) append("<script>window.glint={data:${dataJson.replace("</", "<\\/")}};</script>")
+            // 卡片自己的数据：glint.data（运行时会保留它）；画的尺寸：glint.size、<html data-size>
+            val size = if (wDp != null && hDp != null) sizeScript(wDp, hDp) else ""
+            if (dataJson != null) {
+                val sz = if (wDp != null && hDp != null) ",size:{w:$wDp,h:$hDp,tier:'${sizeTier(wDp, hDp)}'}" else ""
+                append("<script>window.glint={data:${dataJson.replace("</", "<\\/")}$sz};$size</script>")
+            } else if (size.isNotEmpty()) {
+                append("<script>window.glint=window.glint||{};window.glint.size={w:$wDp,h:$hDp,tier:'${sizeTier(wDp!!, hDp!!)}'};$size</script>")
+            }
             if (!html.contains("runtime/glint.js")) append(RUNTIME_TAG)
         }
         if (add.isEmpty()) return html
         val m = HEAD_RE.find(html) ?: return add + html
         return html.substring(0, m.range.last + 1) + add + html.substring(m.range.last + 1)
     }
+
+    /** 尺寸档位：mini（约 1×1，宽高都 ≤100dp）、small（一条窄边 ≤100dp，或宽高都 ≤130dp）、normal。 */
+    fun sizeTier(wDp: Int, hDp: Int): String = when {
+        wDp <= 100 && hDp <= 100 -> "mini"
+        minOf(wDp, hDp) <= 100 || (wDp <= 130 && hDp <= 130) -> "small"
+        else -> "normal"
+    }
+
+    private fun sizeScript(wDp: Int, hDp: Int): String =
+        "var d=document.documentElement;d.setAttribute('data-size','${sizeTier(wDp, hDp)}');" +
+            "d.style.setProperty('--glint-w','${wDp}px');d.style.setProperty('--glint-h','${hDp}px');"
 
     private val headers = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-cache")
 
@@ -88,7 +113,10 @@ object AssetServer {
                 if (!f.path.startsWith(root.path + File.separator) || !f.isFile) return empty(404, "Not Found")
                 if (f.name.endsWith(".html") || f.name.endsWith(".htm")) {
                     val cardId = path.split('/').getOrNull(1).orEmpty()
-                    val html = prepareHtml(f.readText(Charsets.UTF_8), CardData.dataJson(ctx, cardId))
+                    val html = prepareHtml(
+                        f.readText(Charsets.UTF_8), CardData.dataJson(ctx, cardId),
+                        uri.getQueryParameter("gw")?.toIntOrNull(), uri.getQueryParameter("gh")?.toIntOrNull(),
+                    )
                     WebResourceResponse("text/html", "utf-8", 200, "OK", headers, ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)))
                 } else {
                     WebResourceResponse(mime(path), "utf-8", 200, "OK", headers, f.inputStream())
@@ -204,7 +232,7 @@ class Renderer(private val ctx: Context) {
                         val f = firstState
                         states = if (f != null && f in all) listOf(f) + all.filter { it != f } else all
                         main.removeCallbacks(overall)
-                        main.postDelayed(overall, minOf(180_000L, 30_000L + states.size * 10_000L))
+                        main.postDelayed(overall, minOf(180_000L, 30_000L + states.size * 15_000L))
                         renderState(0)
                     }
                 }
@@ -216,7 +244,8 @@ class Renderer(private val ctx: Context) {
                 layoutDetached()
             }
             main.postDelayed(overall, 30_000)
-            wv.loadUrl(url)
+            // 把真实大小（dp）跟在地址后面，卡片根上据此带 data-size（mini / small / normal）
+            wv.loadUrl(url + (if (url.contains('?')) "&" else "?") + "gw=$wDp&gh=$hDp")
         } catch (e: Throwable) {
             finish(false, "开画失败：${e.javaClass.simpleName} ${e.message}")
         }

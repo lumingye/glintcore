@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import AndroidPhoneApp from './components/AndroidPhoneApp';
 import { sendPhoneAction, type PhoneState } from './phoneState';
+import { applyDocumentLang } from './i18n';
 
 export default function PhoneApp() {
   const [state, setState] = useState<PhoneState | null>(null);
@@ -14,6 +15,11 @@ export default function PhoneApp() {
       delete window.glintPhoneMessage;
     };
   }, []);
+
+  const lang = state?.lang;
+  useEffect(() => {
+    if (lang) applyDocumentLang(lang);
+  }, [lang]);
 
   const theme = state?.theme;
   useEffect(() => {

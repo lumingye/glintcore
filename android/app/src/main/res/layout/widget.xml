@@ -10,17 +10,55 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@string/widget_name"
-        android:scaleType="fitCenter" />
+        android:scaleType="fitXY" />
 
-    <!-- 动画：卡片里 data-anim 那一块，预画好的帧自动轮播 -->
-    <ViewFlipper
-        android:id="@+id/anim"
-        android:layout_width="1dp"
-        android:layout_height="1dp"
-        android:layout_gravity="top|start"
-        android:autoStart="true"
-        android:flipInterval="100"
-        android:visibility="gone" />
+    <!-- 动画：卡片里 data-anim 那一块，预画好的帧自动轮播。
+         12-13：不用 dp 坐标摆（小组件实际大小和画的大小差一点，底图缩了、动画没缩，就错开一块），
+         改成按比例摆：外两层管左右（先留 0..右边，再从右边往回取宽度），内两层管上下。
+         比例用 setWeightSum 设，底图也改成 fitXY 铺满，两层永远按同一个比例。 -->
+    <LinearLayout
+        android:id="@+id/anim_x1"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="start"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        android:weightSum="1">
+        <LinearLayout
+            android:id="@+id/anim_x2"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:orientation="horizontal"
+            android:weightSum="1">
+            <LinearLayout
+                android:id="@+id/anim_y1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="top"
+                android:orientation="vertical"
+                android:weightSum="1">
+                <LinearLayout
+                    android:id="@+id/anim_y2"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="bottom"
+                    android:orientation="vertical"
+                    android:weightSum="1">
+                    <ViewFlipper
+                        android:id="@+id/anim"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:autoStart="true"
+                        android:flipInterval="100" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
 
     <TextView
         android:id="@+id/status"

@@ -122,7 +122,7 @@ object Screen {
             return
         }
 
-        if (!p.getBoolean("pushed_$id", false)) showStatus(ctx, mgr, id, "正在画…")
+        if (!p.getBoolean("pushed_$id", false)) showStatus(ctx, mgr, id, Lang.s(ctx, R.string.drawing))
         val density = ctx.resources.displayMetrics.density
         val firstAt = SystemClock.uptimeMillis()
         var early = false
@@ -144,7 +144,10 @@ object Screen {
         ) { res ->
             if (!stillCurrent()) {
                 // 画的时候这张卡又变了（比如服务器回话改了数据时间）：接着画最新的，别留一张过期的图等下次点击去撞
-                if (CardSync.token(ctx) == sessionToken) RenderQueue.enqueue(ctx, listOf(id), "$reason（又变了）", false) {}
+                // 连着变三次就先停，免得一直重画（会卡、费电）；下次同步或点击会再画
+                val again = Regex("又变了").findAll(reason).count()
+                Store.log(ctx, "#$id $reason 画完卡又变了（${content.key} → ${CardSync.content(ctx, id).key}）" + if (again >= 2) "，先不重画" else "，重画")
+                if (again < 2 && CardSync.token(ctx) == sessionToken) RenderQueue.enqueue(ctx, listOf(id), "$reason（又变了）", false) {}
                 cb(); return@render
             }
             if (res.ok) {
@@ -157,7 +160,7 @@ object Screen {
                 Store.pruneWidget(ctx, id, dir)
                 saveDiag(ctx, id, size, meta, res.error, "$reason · ${content.key}")
             } else {
-                if (!p.getBoolean("pushed_$id", false)) showStatus(ctx, mgr, id, "没画出来，打开 app 看诊断")
+                if (!p.getBoolean("pushed_$id", false)) showStatus(ctx, mgr, id, Lang.s(ctx, R.string.status_draw_failed))
                 saveDiag(ctx, id, size, null, res.error, reason)
             }
             Store.log(ctx, "#$id $reason ${size.w}×${size.h} ok=${res.ok} ${res.totalMs}ms ${res.error ?: ""}")
@@ -179,7 +182,7 @@ object Screen {
         rv.setImageViewBitmap(R.id.frame, bmp)
         rv.setViewVisibility(R.id.status, View.GONE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            placeAnim(ctx, rv, dir, st, bmp)
+            placeAnim(ctx, rv, dir, meta, st, bmp)
             placeHotspots(ctx, rv, id, st.hotspots)
             // 空白处垫一个什么都不做的点击：有的桌面（用户的）点到没设点击的地方会直接打开 app
             rv.setOnClickPendingIntent(R.id.root, tapIntent(ctx, id, IDX_NOOP))
@@ -202,43 +205,61 @@ object Screen {
      * 放不下全部帧就隔帧取，间隔相应拉长，一圈的时长不变。
      */
     @TargetApi(Build.VERSION_CODES.S)
-    private fun placeAnim(ctx: Context, rv: RemoteViews, dir: File, st: StateFrame, base: android.graphics.Bitmap) {
+    private fun placeAnim(ctx: Context, rv: RemoteViews, dir: File, meta: Meta, st: StateFrame, base: android.graphics.Bitmap) {
         val a = st.anim
         // 桌面会把新的界面套在旧的上面，只加不清的话，上一张卡的动画帧会混进来
         rv.removeAllViews(R.id.anim)
-        if (a == null) {
-            rv.setViewVisibility(R.id.anim, View.GONE)
-            return
-        }
+        fun off() = rv.setViewVisibility(R.id.anim_x1, View.GONE)
+        if (a == null || meta.w <= 0 || meta.h <= 0 || a.w <= 0f || a.h <= 0f) return off()
         val dm = ctx.resources.displayMetrics
-        val budget = dm.widthPixels.toLong() * dm.heightPixels * 4 * 3 / 2 - base.byteCount - 512 * 1024
-        val first = BitmapFactory.decodeFile(File(dir, "${Renderer.safe(st.name)}.f0.png").path)
-        if (first == null || budget <= 0) {
-            rv.setViewVisibility(R.id.anim, View.GONE)
-            return
+        // 桌面收小组件图片的上限约是「整屏 × 4 字节 × 1.5」。12-13：贴着上限塞，大卡换帧时桌面会卡几秒、
+        // 闪出空白小卡（实测），所以只用七成，给桌面自己和下一次更新留地方。
+        val budget = (dm.widthPixels.toLong() * dm.heightPixels * 4 * 3 / 2 - base.byteCount - 512 * 1024) * 7 / 10
+        val first0 = BitmapFactory.decodeFile(File(dir, "${Renderer.safe(st.name)}.f0.png").path)
+        if (first0 == null || budget <= 0) return off()
+        val per0 = first0.byteCount.toLong().coerceAtLeast(1)
+        // 帧太大、放不下 12 帧（或全部帧）：先等比缩小，边长最多缩到一半。
+        // 以前是硬塞原尺寸再隔帧取，大卡只剩两三帧、三秒换一下，看着就是卡住了。
+        val want = minOf(a.frames, 12)
+        val scale = if (per0 * want > budget) Math.sqrt(budget.toDouble() / (per0 * want)).coerceIn(0.5, 1.0) else 1.0
+        val per = (per0 * scale * scale).toLong().coerceAtLeast(1)
+        val fit = (budget / per).toInt()
+        if (fit < minOf(a.frames, 6)) {
+            Store.log(ctx, "动画每帧太大（${Store.human(per0)}），只显示静态图")
+            first0.recycle()
+            return off()
         }
-        val per = first.byteCount.toLong().coerceAtLeast(1)
-        val fit = (budget / per).toInt().coerceAtLeast(1)
         val step = (a.frames + fit - 1) / fit
+        fun sized(b: android.graphics.Bitmap): android.graphics.Bitmap {
+            if (scale >= 0.999) return b
+            val s = android.graphics.Bitmap.createScaledBitmap(
+                b, (b.width * scale).roundToInt().coerceAtLeast(1), (b.height * scale).roundToInt().coerceAtLeast(1), true)
+            if (s !== b) b.recycle()
+            return s
+        }
         var n = 0
         var k = 0
         while (k < a.frames) {
-            val f = if (k == 0) first else BitmapFactory.decodeFile(File(dir, "${Renderer.safe(st.name)}.f$k.png").path)
-            if (f == null) break
+            val raw = if (k == 0) first0 else BitmapFactory.decodeFile(File(dir, "${Renderer.safe(st.name)}.f$k.png").path)
+            if (raw == null) break
             val child = RemoteViews(ctx.packageName, R.layout.anim_frame)
-            child.setImageViewBitmap(R.id.anim_img, f)
+            child.setImageViewBitmap(R.id.anim_img, sized(raw))
             rv.addView(R.id.anim, child)
             n++
             k += step
         }
-        val dip = TypedValue.COMPLEX_UNIT_DIP
-        rv.setViewVisibility(R.id.anim, View.VISIBLE)
-        rv.setViewLayoutMargin(R.id.anim, RemoteViews.MARGIN_LEFT, a.x, dip)
-        rv.setViewLayoutMargin(R.id.anim, RemoteViews.MARGIN_TOP, a.y, dip)
-        rv.setViewLayoutWidth(R.id.anim, a.w, dip)
-        rv.setViewLayoutHeight(R.id.anim, a.h, dip)
+        // 按比例摆（见 widget.xml）：外两层取 [fx, fx+fw]，内两层取 [fy, fy+fh]
+        val fx = (a.x / meta.w).coerceIn(0f, 0.999f)
+        val fw = (a.w / meta.w).coerceIn(0.001f, 1f - fx)
+        val fy = (a.y / meta.h).coerceIn(0f, 0.999f)
+        val fh = (a.h / meta.h).coerceIn(0.001f, 1f - fy)
+        rv.setFloat(R.id.anim_x1, "setWeightSum", 1f / (fx + fw))
+        rv.setFloat(R.id.anim_x2, "setWeightSum", (fx + fw) / fw)
+        rv.setFloat(R.id.anim_y1, "setWeightSum", 1f / (fy + fh))
+        rv.setFloat(R.id.anim_y2, "setWeightSum", (fy + fh) / fh)
+        rv.setViewVisibility(R.id.anim_x1, View.VISIBLE)
         rv.setInt(R.id.anim, "setFlipInterval", (a.ms * step / a.frames).toInt().coerceAtLeast(40))
-        if (step > 1) Store.log(ctx, "动画放不下全部 ${a.frames} 帧，隔 $step 帧取，共 $n 帧")
+        if (step > 1 || scale < 0.999) Store.log(ctx, "动画 ${a.frames} 帧：隔 $step 帧取，共 $n 帧，缩到 ${(scale * 100).roundToInt()}%")
     }
 
     @TargetApi(Build.VERSION_CODES.S)
@@ -259,6 +280,7 @@ object Screen {
             rv.setOnClickPendingIntent(vid, when {
                 h.href != null -> LinkActivity.intent(ctx, id, i, h.href)
                 h.edit != null -> EditActivity.intent(ctx, id, i, h.edit)
+                h.open != null -> EditActivity.openCard(ctx, id, i, h.open)
                 else -> tapIntent(ctx, id, i)
             })
         }
@@ -278,10 +300,12 @@ object Screen {
             return
         }
         val drawn = dir.parentFile?.name
+        var stale = false
         if (drawn != CardSync.content(ctx, id).key) {
             RenderQueue.enqueue(ctx, listOf(id), "tap-stale-frame", false) { }
-            // 换了别的卡才不响应；同一张卡只是数据变了，按钮还在原处，这一下照样算
+            // 换了别的卡才不响应；同一张卡只是数据变了或换了一天，按钮还在原处，这一下照样算，先用旧图翻
             if (drawn?.substringBefore('~') != CardSync.content(ctx, id).key.substringBefore('~')) return
+            stale = true
         }
         val cur = meta.state(p.getString("state_$id", null)) ?: meta.states.first()
         val h = if (idx >= 0) cur.hotspots.getOrNull(idx) else cur.hotspots.firstOrNull { it.goto != null }
@@ -292,7 +316,11 @@ object Screen {
         Store.addEvent(ctx, "#$id ${cur.name} 点了 ${h.action}")
         val target = h.goto
         if (target != null && meta.state(target) != null) {
-            push(ctx, AppWidgetManager.getInstance(ctx), id, meta, dir, target)
+            // 以前这里旧图会被 publishFrame 悄悄拒掉，日志却照写「→ 下一面」，看起来就是点了不动（12-13 每日小知识）
+            val mgr = AppWidgetManager.getInstance(ctx)
+            val ok = if (stale) CardSync.publishSameCard(ctx, id, drawn) { pushCurrent(ctx, mgr, id, meta, dir, target) }
+            else push(ctx, mgr, id, meta, dir, target)
+            if (!ok) Store.log(ctx, "#$id 点 ${h.action}：画面没换上（${if (stale) "旧图" else "图对不上"}），等重画")
         }
         val ms = SystemClock.elapsedRealtime() - t0
         p.edit().putLong("tapms_$id", ms).apply()
@@ -305,6 +333,7 @@ object Screen {
             CardSync.pushData(ctx)
         }
         CardSync.recordTap(ctx, tapped, h.action, cur.name)
+        h.card?.let { CardSync.showCard(ctx, id, it) }
         h.sound?.let { Sound.tap(ctx, tapped, it) }
         Sound.flushPending(ctx)
     }

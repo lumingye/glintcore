@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preload" href="bg.png" as="image">
+<style>
+@font-face { font-family: Pinyon; src: url('fonts/PinyonScript-Regular.ttf') format('truetype'); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
+body { font-family: sans-serif; color: #eef6f5; }
+.card {
+  position: absolute; inset: 0; border-radius: 22px; overflow: hidden;
+  background: #173041 url('bg.png') center / cover no-repeat;
+  padding: 7% 8%;
+}
+.state { display: none; height: 100%; flex-direction: column; justify-content: space-between; gap: 6px; }
+html[data-state=front] .s-front,
+html[data-state=back] .s-back,
+html[data-state=liked] .s-liked,
+html[data-state=meh] .s-meh { display: flex; }
+.script { font-family: Pinyon; font-size: clamp(28px, 22vmin, 72px); line-height: 1.05; color: #fff4e0; }
+.sub { font-size: clamp(11px, 7vmin, 18px); opacity: .9; }
+.body { font-size: clamp(11px, 6vmin, 16px); line-height: 1.45; opacity: .95; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn {
+  display: inline-block; padding: 6px 12px; border-radius: 999px;
+  background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35);
+  font-size: clamp(11px, 6vmin, 15px);
+}
+.btn.hot { background: #f2994a; border-color: #f2994a; color: #1b1b1b; }
+.size { position: absolute; right: 12px; bottom: 8px; font: 10px monospace; opacity: .55; }
+.xl { display: none; }
+@media (max-height: 150px) {
+  .tall { display: none; }
+  .script { font-size: clamp(24px, 30vmin, 48px); }
+}
+@media (min-height: 300px) { .xl { display: block; } }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="state s-front">
+    <div>
+      <div class="script">Glint</div>
+      <div class="sub">Der heutige Brief · deine erste Testkarte</div>
+    </div>
+    <p class="body tall">Wenn das Glint oben in verschnörkelter Schreibschrift erscheint, funktioniert die eigene Schrift.</p>
+    <p class="body xl">Diese Zeile erscheint nur, wenn das Widget hoch genug ist: Das Layout folgt der Größe.</p>
+    <div class="row"><span class="btn hot" data-action="flip" data-goto="back">Umdrehen →</span></div>
+  </div>
+
+  <div class="state s-back">
+    <div class="sub">Rückseite</div>
+    <p class="body">Ein Tipp, und schon bist du hier, fast sofort. Wie ist das Tempo?</p>
+    <div class="row">
+      <span class="btn hot" data-action="like" data-goto="liked">Schnell!</span>
+      <span class="btn" data-action="meh" data-goto="meh">Immer noch langsam</span>
+      <span class="btn" data-action="back" data-goto="front">← Zurück</span>
+    </div>
+  </div>
+
+  <div class="state s-liked">
+    <div class="script">yay</div>
+    <p class="body">Verstanden, notiert.</p>
+    <div class="row"><span class="btn" data-action="again" data-goto="front">Nochmal</span></div>
+  </div>
+
+  <div class="state s-meh">
+    <div class="sub">Verstanden</div>
+    <p class="body">Notiert. Ich schaue nach, was langsam ist.</p>
+    <div class="row"><span class="btn" data-action="again" data-goto="front">Nochmal</span></div>
+  </div>
+
+  <div class="size" id="size"></div>
+</div>
+<script src="../runtime/glint.js"></script>
+<script>
+  glint.states = ['front', 'back', 'liked', 'meh'];
+  document.getElementById('size').textContent = window.innerWidth + '×' + window.innerHeight;
+</script>
+</body>
+</html>

@@ -93,6 +93,9 @@ android {
 tasks.named("preBuild") { dependsOn(packPhoneUi) }
 
 dependencies {
+    // 音乐：Glint 自己放歌（后台播放、通知栏和锁屏的播放卡）
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-session:1.4.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.12.2")
 }

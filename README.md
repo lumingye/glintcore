@@ -44,6 +44,7 @@ GlintCore 是一套**自托管**的桌面小组件系统：
 - [隐私和安全](#隐私和安全)
 - [文件在哪](#文件在哪)
 - [常见问题](#常见问题)
+- [参考与致谢](#参考与致谢)
 - [许可](#许可)
 
 ---
@@ -235,6 +236,7 @@ python3 -I cards/tools/card.py put cards/todo
 第一次试用可以先跳过，走通上面的「第一次上手」再说。下面两项都要在 Core 已经启动之后再配置。
 
 - **单词卡**（`dlc/study`）：小组件上一个一个背单词，按「忘了 / 模糊 / 记得」打分，遗忘曲线排下次什么时候再出现。启用时用 `GLINT_DLC=study` 重启 Core，再用脚本导入词表、每天换卡。装了 [Piper](https://github.com/rhasspy/piper) 就能给每个词配音（离线）。
+- **音乐**：AI 给你建歌单，Glint 自己放（后台播放、通知栏和锁屏的播放卡、带进度条的「正在播放」小组件、同步滚动的歌词）。启用时用 `GLINT_DLC=music` 重启 Core。歌从哪来是一个可以整块拿掉的「来源」，目前只有网易云音乐（非官方接口，凭证只放在服务器上）。
 - **每日小知识**（`dlc/news`）：每天零点自动换一期（今天的推荐条目、历史上的今天、每日一图），内容来自维基百科（默认中文，自动转简体）。由服务器上的定时任务生成，换的时候不响，不调用 AI。
 
 这两项只是简单的示例，演示学习库和定时推送可以怎么用。实际使用请根据自己的需求，让机自行编排调整（学什么、怎么复习、推什么、几点推）。不需要的话可以不开（单词卡默认关闭，每日小知识不配定时任务就不会跑），也可以自行剥离。
@@ -413,6 +415,12 @@ python3 -I cards/tools/card.py put cards/todo
 
 **配对或放卡时提示找不到 `owner-token.txt`？**
 命令默认读仓库的 `.work/data`。如果 Core 是按 systemd 示例跑的，数据目录是 `/var/lib/glint-core`，需要先 `export GLINT_CORE_DATA_DIR=/var/lib/glint-core`。
+
+---
+
+## 参考与致谢
+
+音乐扩展参考了 [gobly2333/Freq](https://github.com/gobly2333/Freq)、[Rainlxyl/netease-music-mcp-safe](https://github.com/Rainlxyl/netease-music-mcp-safe) 和 [Vael-KY/netease-music-mcp](https://github.com/Vael-KY/netease-music-mcp)（都是 MIT 许可证）。借了什么、原版权声明和许可证原文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 

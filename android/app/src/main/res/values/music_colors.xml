@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 和 phone-ui 的配色一致（AndroidPhoneApp.tsx 里的 c.*） -->
+<resources>
+    <color name="music_bg">#EBFCFCFA</color>
+    <color name="music_text">#161615</color>
+    <color name="music_text2">#6B6B65</color>
+    <color name="music_text3">#9A9A93</color>
+    <color name="music_track">#1A161615</color>
+    <color name="music_hairline">#12161615</color>
+    <color name="music_subtle">#0A161615</color>
+    <color name="music_accent">#161615</color>
+    <color name="music_on_accent">#FCFCFA</color>
+</resources>

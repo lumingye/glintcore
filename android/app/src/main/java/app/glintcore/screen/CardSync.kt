@@ -60,6 +60,16 @@ object CardSync {
         else block().also { if (it) Store.prefs(ctx).edit().putString("card_$widgetId", c.cardId).apply() }
     }
 
+    /**
+     * Like publishFrame, but also takes an older frame of the same card (same card, revision and
+     * pairing; only its data or day moved on). Used for a tap while the new frame is still being drawn.
+     */
+    fun publishSameCard(ctx: Context, widgetId: Int, contentKey: String?, block: () -> Boolean): Boolean = synchronized(sessionLock) {
+        val c = content(ctx, widgetId)
+        if (contentKey == null || c.key.substringBefore('~') != contentKey.substringBefore('~')) false
+        else block().also { if (it) Store.prefs(ctx).edit().putString("card_$widgetId", c.cardId).apply() }
+    }
+
     private fun request(ctx: Context, expectedToken: String, path: String, method: String = "GET", body: String? = null): Net.Response {
         val base = withSession(ctx, expectedToken) { coreUrl(ctx) }
         // URL and credential are captured together; a later pairing can never receive old uploads.
@@ -213,7 +223,7 @@ object CardSync {
             val key = "card-${c.id}-${c.rev}~a${sessionKey(ctx)}" + (if (dataAt > 0) "~d$dataAt" else "") + (if (c.daily) "~t${today()}" else "")
             return Content(key, "https://${AssetServer.HOST}/cards/${c.id}/${c.rev}/index.html", c.id, c.rev, c.title)
         }
-        return Content("welcome-${Store.appVersion(ctx)}", AssetServer.SPIKE_URL, null, 0, "欢迎卡")
+        return Content("welcome-${Store.appVersion(ctx)}-${Lang.code(ctx)}", AssetServer.spikeUrl(Lang.code(ctx)), null, 0, "欢迎卡")
     }
 
     // ---------- 配对 ----------
@@ -224,7 +234,7 @@ object CardSync {
         io.execute {
             val err = try {
                 val base = url.trim().trimEnd('/')
-                require(base.startsWith("https://")) { "网址要以 https:// 开头" }
+                require(base.startsWith("https://")) { Lang.s(app, R.string.err_https) }
                 val body = JSONObject().put("code", code.trim()).put("device", "phone").toString()
                 val r = Net.request("$base/api/screen/pair", "POST", null, body)
                 if (!r.ok) {
@@ -279,11 +289,11 @@ object CardSync {
         val app = ctx.applicationContext
         val token = token(app)
         if (token == null) {
-            done(false, "还没连接 Core")
+            done(false, Lang.s(app, R.string.err_not_connected))
             return
         }
         io.execute {
-            if (token(app) != token) { main.post { done(false, "配对已改变") }; return@execute }
+            if (token(app) != token) { main.post { done(false, Lang.s(app, R.string.err_pair_changed)) }; return@execute }
             var changed = false
             var loud: String? = null
             var dataError: String? = null
@@ -301,7 +311,7 @@ object CardSync {
                     pushDataBlocking(app, token)
                 } catch (e: Exception) {
                     Store.log(app, "上传卡片数据失败：${e.message}")
-                    dataError = "编辑尚未上传，本地内容已保留：${e.message}"
+                    dataError = Lang.s(app, R.string.err_edits_kept_why, e.message ?: "")
                 }
                 changed = pullBlocking(app, token)
                 if (changed) loud = isLoud(app, before, shown(app), revsBefore, JSONObject(assignBefore))
@@ -309,14 +319,14 @@ object CardSync {
             } catch (e: Exception) {
                 "${e.javaClass.simpleName}: ${e.message}"
             }
-            if (token(app) != token) { main.post { done(false, "配对已改变") }; return@execute }
+            if (token(app) != token) { main.post { done(false, Lang.s(app, R.string.err_pair_changed)) }; return@execute }
             withSession(app, token) { Store.prefs(app).edit()
                 .putLong("sync_at", System.currentTimeMillis())
                 .putString("sync_result", err ?: if (changed) "卡片有变化" else "没变化")
                 .apply() }
             Store.log(app, "同步（$reason）：${err ?: if (changed) "卡片有变化" else "没变化"}")
             main.post {
-                if (token(app) != token) { done(false, "配对已改变"); return@post }
+                if (token(app) != token) { done(false, Lang.s(app, R.string.err_pair_changed)); return@post }
                 // 有变化就等重画完再报告，闹钟叫醒时进程才不会画到一半被收走。
                 // 不强制重画：没变的卡直接用已画好的图。
                 if (changed) {
@@ -329,7 +339,7 @@ object CardSync {
                         }
                         true
                         } }
-                        done(current, if (current) err else "配对已改变")
+                        done(current, if (current) err else Lang.s(app, R.string.err_pair_changed))
                     }
                 } else done(false, err)
                 Sound.flushPending(app)
@@ -340,8 +350,8 @@ object CardSync {
     private fun pullBlocking(ctx: Context, token: String): Boolean {
         val base = coreUrl(ctx)
         val r = request(ctx, token, "/api/screen/current")
-        if (r.code == 401) throw IllegalStateException("钥匙失效了，请重新配对")
-        if (!r.ok) throw IllegalStateException("取卡片失败：${Net.errorOf(r)}")
+        if (r.code == 401) throw IllegalStateException(Lang.s(ctx, R.string.err_key_invalid))
+        if (!r.ok) throw IllegalStateException(Lang.s(ctx, R.string.err_fetch_cards, Net.errorOf(r)))
         val o = JSONObject(r.text)
         withSession(ctx, token) { o.optJSONArray("rules")?.let { Store.prefs(ctx).edit().putString("rules", it.toString()).apply() } }
         handleReminders(ctx, base, token, o.optJSONArray("reminders"))
@@ -493,7 +503,7 @@ object CardSync {
                 withSession(app, token) { Store.prefs(app).edit().remove("data_sync_error").apply() }
             } catch (e: Exception) {
                 Store.log(app, "上传卡片数据失败：${e.message}")
-                if (token(app) == token) withSession(app, token) { Store.prefs(app).edit().putString("data_sync_error", "编辑尚未上传，本地内容已保留").apply() }
+                if (token(app) == token) withSession(app, token) { Store.prefs(app).edit().putString("data_sync_error", Lang.s(app, R.string.err_edits_kept)).apply() }
             }
         }
     }
@@ -546,7 +556,7 @@ object CardSync {
         }
         if (!r.ok) throw IllegalStateException(Net.errorOf(r))
         val reply = JSONObject(r.text)
-        if (reply.optBoolean("stale")) throw IllegalStateException("服务器内容较新，本地编辑已保留，尚未上传")
+        if (reply.optBoolean("stale")) throw IllegalStateException(Lang.s(ctx, R.string.err_server_newer))
         withSession(ctx, token) { CardData.acknowledge(ctx, id, at, reply.optLong("version", snapshot.optLong("version")), reply.optLong("at", at)) }
     }
 
@@ -578,7 +588,7 @@ object CardSync {
 
     fun toggleRule(ctx: Context, id: String, on: Boolean, done: (String?) -> Unit) {
         val app = ctx.applicationContext
-        val token = token(app) ?: return done("还没配对")
+        val token = token(app) ?: return done(Lang.s(app, R.string.err_not_paired))
         tapIo.execute {
             val err = try {
                 val r = request(app, token, "/api/screen/rules/toggle", "POST", JSONObject().put("id", id).put("enabled", on).toString())
@@ -590,7 +600,7 @@ object CardSync {
                 }
                 null
             } catch (e: Exception) {
-                e.message ?: "失败"
+                e.message ?: Lang.s(app, R.string.err_failed)
             }
             Handler(Looper.getMainLooper()).post { done(err) }
         }
@@ -648,6 +658,24 @@ object CardSync {
     fun redrawCard(ctx: Context, cardId: String) {
         val ids = widgetIds(ctx).filter { content(ctx, it).cardId == cardId }
         if (ids.isNotEmpty()) RenderQueue.enqueue(ctx, ids, "数据更新", false) {}
+    }
+
+    /**
+     * 卡片里的 data-card：这个小组件临时换成指定的一张卡（要在可显示的名单里）。
+     * 走「留着」那一档：不改谁管；之后助手新指定了卡、或有新到点的卡，照旧会换掉它。
+     */
+    fun showCard(ctx: Context, widgetId: Int, cardId: String) {
+        if (activeCards(ctx).none { it.id == cardId }) {
+            Store.log(ctx, "#$widgetId 想换到卡 $cardId，但它现在不在可显示的名单里")
+            return
+        }
+        if (content(ctx, widgetId).cardId == cardId) return
+        Store.prefs(ctx).edit()
+            .putString("hold_$widgetId", cardId)
+            .putLong("hold_at_$widgetId", System.currentTimeMillis())
+            .putLong("hold_assign_$widgetId", assignmentsAt(ctx).optLong(slot(ctx, widgetId).toString(), 0L))
+            .apply()
+        RenderQueue.enqueue(ctx, listOf(widgetId), "换到卡 $cardId", false) {}
     }
 
     fun redrawAll(ctx: Context, reason: String, force: Boolean = true, done: () -> Unit = {}) {

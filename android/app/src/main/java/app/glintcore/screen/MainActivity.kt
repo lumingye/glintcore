@@ -21,6 +21,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -33,6 +38,11 @@ import kotlin.math.ceil
 
 /** Hosts only bundled management UI. Core network and Launcher operations stay in Android. */
 class MainActivity : Activity() {
+    companion object {
+        /** "music" opens the music page (from the music widget or the playback notification). */
+        const val EXTRA_OPEN = "open"
+    }
+
     private lateinit var web: WebView
     private var ready = false
     private var pairing = false
@@ -42,6 +52,10 @@ class MainActivity : Activity() {
     private val preferences get() = Store.prefs(this)
     private val widgetManager get() = AppWidgetManager.getInstance(this)
     private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Lang.context(newBase))
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,6 +80,21 @@ class MainActivity : Activity() {
         }
         setContentView(web)
         web.loadUrl(PhoneUiAssets.ENTRY)
+        pendingOpen = intent?.getStringExtra(EXTRA_OPEN)
+        MusicBus.listen(musicChanged)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingOpen = intent.getStringExtra(EXTRA_OPEN)
+        if (ready) openPending()
+    }
+
+    private fun openPending() {
+        val page = pendingOpen ?: return
+        pendingOpen = null
+        if (page == "music") web.evaluateJavascript("window.glintPhoneOpen?.('music')", null)
     }
 
     override fun onResume() {
@@ -73,7 +102,10 @@ class MainActivity : Activity() {
         CardSync.armPeriodic(applicationContext)
         Sound.flushPending(this)
         publish()
-        if (CardSync.token(this) != null) sync("打开 app", quiet = true)
+        if (CardSync.token(this) != null) {
+            sync("打开 app", quiet = true)
+            checkMusic()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -94,6 +126,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         ready = false
+        MusicBus.unlisten(musicChanged)
+        musicFuture?.let { MediaController.releaseFuture(it) }
+        musicFuture = null
+        musicController = null
         web.removeJavascriptInterface("GlintPhone")
         web.destroy()
         super.onDestroy()
@@ -125,9 +161,14 @@ class MainActivity : Activity() {
         if (type == "ready") {
             ready = true
             publish()
+            openPending()
             return
         }
         if (!ready) return
+        if (type == "lang") {
+            setLanguage(action.optString("value"))
+            return
+        }
         if (type == "pair") {
             pair(action.optString("url"), action.optString("code"))
             return
@@ -143,14 +184,156 @@ class MainActivity : Activity() {
             "agentName" -> {
                 CardSync.setAgentName(this, action.optString("value"))
                 publish()
-                message("助手称呼已更新")
+                message(Lang.s(this, R.string.m_agent_renamed))
             }
             "setting" -> setSetting(action.optString("name"), action.optBoolean("value"))
             "widget" -> changeWidget(action)
             "card" -> changeCard(action.optString("id"), action.optBoolean("discarded"))
             "rule" -> changeRule(action.optString("id"), action.optBoolean("enabled"))
             "calibrate" -> calibrate(action.optDouble("x"), action.optDouble("y"))
+            else -> if (type.startsWith("music")) music(type, action)
         }
+    }
+
+    // ---- 音乐（服务器开了 GLINT_DLC=music 才有）----
+
+    private var musicFuture: ListenableFuture<MediaController>? = null
+    private var musicController: MediaController? = null
+    private val musicTracks = HashMap<String, List<MusicTrack>>()
+    private var pendingOpen: String? = null
+    private val musicChanged: () -> Unit = { pushMusicState() }
+
+    private fun musicPush(o: JSONObject) {
+        if (ready && !isFinishing && !isDestroyed)
+            web.evaluateJavascript("window.glintMusicUpdate?.(" + JSONObject.quote(o.toString()) + ")", null)
+    }
+
+    /** Connects to the playback service (starting it if needed), then runs [block] on the main thread. */
+    private fun withMusic(block: (MediaController) -> Unit) {
+        musicController?.let {
+            block(it)
+            return
+        }
+        val f = musicFuture ?: MediaController.Builder(this, SessionToken(this, ComponentName(this, MusicService::class.java)))
+            .buildAsync().also { musicFuture = it }
+        f.addListener({
+            if (isFinishing || isDestroyed) return@addListener
+            val c = runCatching { f.get() }.getOrNull() ?: return@addListener
+            if (musicController == null) {
+                musicController = c
+                c.addListener(object : Player.Listener {
+                    override fun onEvents(player: Player, events: Player.Events) = pushMusicState()
+                })
+            }
+            block(c)
+            pushMusicState()
+        }, mainExecutor)
+    }
+
+    /** Asks Core whether music is on. The music tab only shows when it is. */
+    private fun checkMusic() {
+        val app = applicationContext
+        Thread {
+            val r = runCatching { MusicApi.get(app, "/api/music/lists") }.getOrNull()
+            val on = r?.ok == true
+            runOnUiThread {
+                if (preferences.getBoolean("music_on", false) != on) {
+                    preferences.edit().putBoolean("music_on", on).apply()
+                    publish()
+                }
+                if (on && r != null) musicPush(JSONObject().put("kind", "lists").put("lists", JSONObject(r.text).optJSONArray("lists") ?: JSONArray()))
+            }
+        }.start()
+    }
+
+    private fun musicFetch(path: String, done: (Net.Response?) -> Unit) {
+        val app = applicationContext
+        Thread {
+            val r = runCatching { MusicApi.get(app, path) }.getOrNull()
+            runOnUiThread { if (!isFinishing && !isDestroyed) done(r) }
+        }.start()
+    }
+
+    private fun music(type: String, a: JSONObject) {
+        when (type) {
+            "musicHello" -> {
+                musicFetch("/api/music/lists") { r ->
+                    musicPush(
+                        if (r?.ok == true) JSONObject().put("kind", "lists").put("lists", JSONObject(r.text).optJSONArray("lists") ?: JSONArray())
+                        else JSONObject().put("kind", "lists").put("lists", JSONArray()).put("error", r?.let { Net.errorOf(it) } ?: Lang.s(this, R.string.m_music_offline)),
+                    )
+                }
+                if (MusicService.running) withMusic { } else pushMusicState()
+            }
+            "musicList" -> {
+                val id = a.optString("id")
+                musicFetch("/api/music/lists/" + MusicApi.enc(id)) { r ->
+                    if (r?.ok == true) {
+                        val o = JSONObject(r.text)
+                        val arr = o.optJSONArray("tracks") ?: JSONArray()
+                        musicTracks[id] = (0 until arr.length()).map { MusicTrack.from(arr.getJSONObject(it)) }
+                        musicPush(JSONObject().put("kind", "list").put("list", o))
+                    } else musicPush(JSONObject().put("kind", "list").put("id", id).put("error", r?.let { Net.errorOf(it) } ?: Lang.s(this, R.string.m_music_offline)))
+                }
+            }
+            "musicPlay" -> {
+                val id = a.optString("listId")
+                val tracks = musicTracks[id] ?: return
+                if (tracks.isEmpty()) return
+                val shuffle = a.optBoolean("shuffle")
+                val start = if (a.has("index")) a.optInt("index").coerceIn(0, tracks.size - 1) else if (shuffle) tracks.indices.random() else 0
+                preferences.edit().putString("music_list_id", id).apply()
+                MusicBus.error = null
+                withMusic { c ->
+                    c.shuffleModeEnabled = shuffle
+                    c.repeatMode = Player.REPEAT_MODE_ALL
+                    c.setMediaItems(tracks.map { it.mediaItem() }, start, 0L)
+                    c.prepare()
+                    c.play()
+                }
+            }
+            "musicToggle" -> withMusic { c ->
+                if (c.mediaItemCount == 0) startService(Intent(this, MusicService::class.java).setAction(MusicService.ACT_TOGGLE))
+                else if (c.isPlaying) c.pause()
+                else {
+                    if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                    c.play()
+                }
+            }
+            "musicNext" -> withMusic { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
+            "musicPrev" -> withMusic { it.seekToPrevious() }
+            "musicSeek" -> withMusic { it.seekTo(a.optLong("ms").coerceAtLeast(0)) }
+            "musicRepeat" -> withMusic { it.repeatMode = a.optInt("value").coerceIn(0, 2) }
+            "musicShuffle" -> withMusic { it.shuffleModeEnabled = a.optBoolean("value") }
+            "musicLyric" -> {
+                val id = a.optString("id")
+                musicFetch("/api/music/lyric/" + MusicApi.enc(id)) { r ->
+                    val o = if (r?.ok == true) JSONObject(r.text) else JSONObject()
+                    musicPush(JSONObject().put("kind", "lyric").put("id", id).put("lrc", o.optString("lrc")).put("tlrc", o.optString("tlrc")))
+                }
+            }
+        }
+    }
+
+    private fun pushMusicState() {
+        val o = JSONObject().put("kind", "state")
+        val err = MusicBus.error?.takeIf { System.currentTimeMillis() - MusicBus.errorAt < 8000 }
+        o.put("error", err ?: JSONObject.NULL)
+        val c = musicController
+        val item = c?.currentMediaItem
+        if (c == null || item == null) {
+            o.put("track", JSONObject.NULL)
+        } else {
+            val t = MusicTrack.from(item)
+            val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: t.durationMs
+            o.put("track", t.json()).put("positionMs", c.currentPosition).put("durationMs", dur)
+                .put("at", System.currentTimeMillis()).put("playing", c.isPlaying)
+                .put("buffering", c.playbackState == Player.STATE_BUFFERING && c.playWhenReady)
+                .put("index", c.currentMediaItemIndex).put("count", c.mediaItemCount)
+                .put("repeat", c.repeatMode).put("shuffle", c.shuffleModeEnabled)
+                .put("listId", preferences.getString("music_list_id", "") ?: "")
+        }
+        musicPush(o)
     }
 
     private fun pair(rawUrl: String, code: String) {
@@ -158,11 +341,11 @@ class MainActivity : Activity() {
         val url = rawUrl.trim().trimEnd('/')
         val uri = runCatching { URI(url) }.getOrNull()
         if (uri?.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null) {
-            message("填写有效的 HTTPS 服务器地址")
+            message(Lang.s(this, R.string.m_bad_url))
             return
         }
         if (!code.matches(Regex("[0-9]{6}"))) {
-            message("输入 6 位配对码")
+            message(Lang.s(this, R.string.m_bad_code))
             return
         }
         pairing = true
@@ -173,9 +356,9 @@ class MainActivity : Activity() {
             lastError = error
             if (error == null) {
                 CardSync.armPeriodic(applicationContext)
-                message("服务器配对成功")
+                message(Lang.s(this, R.string.m_paired))
                 sync("刚配对", quiet = true)
-            } else message("没配上：$error")
+            } else message(Lang.s(this, R.string.m_pair_failed, error))
             publish()
         }
     }
@@ -184,13 +367,13 @@ class MainActivity : Activity() {
         try {
             CardSync.unpair(this)
         } catch (_: Exception) {
-            message("无法保留待传编辑，未断开")
+            message(Lang.s(this, R.string.m_unpair_blocked))
             return
         }
         lastError = null
         CardSync.redrawAll(this, "断开") { publish() }
         publish()
-        message("已断开")
+        message(Lang.s(this, R.string.m_unpaired))
     }
 
     private fun sync(reason: String, quiet: Boolean = false) {
@@ -202,7 +385,7 @@ class MainActivity : Activity() {
             syncing = false
             if (requestToken == CardSync.token(this)) {
                 lastError = error
-                if (!quiet && error == null) message(if (changed) "换了新卡片" else "已是最新")
+                if (!quiet && error == null) message(Lang.s(this, if (changed) R.string.m_cards_updated else R.string.m_up_to_date))
             }
             publish()
         }
@@ -219,7 +402,7 @@ class MainActivity : Activity() {
         val old = CardSync.content(this, id)
         val cardId = action.optString("cardId").takeIf { it.isNotBlank() }
         if (cardId != null && CardSync.activeCards(this).none { it.id == cardId }) {
-            message("这张卡片已不可选")
+            message(Lang.s(this, R.string.m_card_unavailable))
             publish()
             return
         }
@@ -236,18 +419,18 @@ class MainActivity : Activity() {
             publish()
             sync("换卡", quiet = true)
         }
-        message("已更新小组件配置")
+        message(Lang.s(this, R.string.m_widget_updated))
     }
 
     private fun changeCard(id: String, discarded: Boolean) {
         if (discarded) {
             val card = CardSync.cards(this).firstOrNull { it.id == id } ?: return
             CardSync.hide(this, card)
-            message("已移入「不要的」")
+            message(Lang.s(this, R.string.m_card_discarded))
         } else {
             if (!CardSync.hidden(this).has(id)) return
             CardSync.unhide(this, id)
-            message("下次同步会重新下载这张卡")
+            message(Lang.s(this, R.string.m_card_restored))
         }
         publish()
         sync(if (discarded) "不要这张" else "恢复卡片", quiet = true)
@@ -258,7 +441,7 @@ class MainActivity : Activity() {
         if (!pendingRules.add(id)) return
         CardSync.toggleRule(this, id, enabled) { error ->
             pendingRules.remove(id)
-            if (error != null) message("没改成：$error")
+            if (error != null) message(Lang.s(this, R.string.m_rule_failed, error))
             else if (enabled && current.optBoolean("toUser")) askNotifications()
             publish()
         }
@@ -274,6 +457,7 @@ class MainActivity : Activity() {
             "chimeOnPush" -> "chime_on"
             "notifyBar" -> "notify_on"
             "quietHours" -> "chime_night_quiet"
+            "musicTell" -> MusicService.TELL
             else -> return
         }
         preferences.edit().putBoolean(key, value).apply()
@@ -281,16 +465,33 @@ class MainActivity : Activity() {
         if (name == "notifyBar" && value) askNotifications()
     }
 
+    private fun setLanguage(value: String) {
+        if (!Lang.set(this, value)) return
+        val app = applicationContext
+        // The welcome card follows the language; redraw once the new locale has taken effect.
+        web.postDelayed({ CardSync.redrawAll(app, "language", force = false) { } }, 600)
+        // 12-13: no recreate() any more — that was the white flash. The manifest says this activity handles
+        // locale changes itself (configChanges), so Android 13+ calls onConfigurationChanged instead of
+        // rebuilding it, and the phone UI just swaps its words in place. Older versions read the choice
+        // from preferences on every Lang.s(), so publishing again is enough.
+        if (Build.VERSION.SDK_INT < 33) publish()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (ready) publish()
+    }
+
     private fun openAlarmSettings() {
         if (Build.VERSION.SDK_INT < 31 || CardSync.exactAlarmsAllowed(this)) return
         runCatching {
             startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
-        }.onFailure { message("请在系统设置里允许 Glint 的准时闹钟") }
+        }.onFailure { message(Lang.s(this, R.string.m_alarm_settings)) }
     }
 
     private fun calibrate(x: Double, y: Double) {
         if (!x.isFinite() || !y.isFinite()) {
-            message("输入有效的宽度和高度系数")
+            message(Lang.s(this, R.string.m_bad_scale))
             return
         }
         preferences.edit().putFloat("cal_kx", x.coerceIn(0.5, 2.0).toFloat())
@@ -303,22 +504,22 @@ class MainActivity : Activity() {
         val frames = File(filesDir, "frames")
         val bytes = Store.sizeOf(frames)
         if (!frames.deleteRecursively()) {
-            message("有缓存未清理")
+            message(Lang.s(this, R.string.m_cache_left))
             publish()
             return
         }
         preferences.edit().remove("attached_dir").apply()
-        message("已清理画好的图（释放 ${Store.human(bytes)}）")
+        message(Lang.s(this, R.string.m_cache_cleared, Store.human(bytes)))
         publish()
         CardSync.redrawAll(this, "清理后重画", force = true) { publish() }
     }
 
     private fun redraw(reason: String = "手动重画") {
         if (widgetIds().isEmpty()) {
-            message("桌面上还没有小组件")
+            message(Lang.s(this, R.string.m_no_widgets))
             return
         }
-        message("开始重画 ${widgetIds().size} 个")
+        message(Lang.plural(this, R.plurals.m_redraw_start, widgetIds().size, widgetIds().size))
         CardSync.redrawAll(this, reason, force = true) { publish() }
     }
 
@@ -330,12 +531,12 @@ class MainActivity : Activity() {
         for (rule in rules) {
             val agent = CardSync.agentName(this@MainActivity)
             val title = if (rule.optString("kind") == "change") {
-                if (rule.optInt("slot") == 0) "改了卡里的东西告诉 $agent" else "换卡、改管法时告诉 $agent"
+                if (rule.optInt("slot") == 0) Lang.s(this@MainActivity, R.string.rule_change_card, agent) else Lang.s(this@MainActivity, R.string.rule_change_widget, agent)
             }
             else rule.optString("time") + " · " + when (rule.optString("check")) {
-                "study" -> "学习检查"
-                "mistakes" -> "错题总结"
-                else -> rule.optString("text").ifBlank { "提醒" }.take(14)
+                "study" -> Lang.s(this@MainActivity, R.string.rule_study)
+                "mistakes" -> Lang.s(this@MainActivity, R.string.rule_mistakes)
+                else -> rule.optString("text").ifBlank { Lang.s(this@MainActivity, R.string.rule_reminder) }.take(14)
             }
             put(JSONObject().put("id", rule.optString("id")).put("label", title).put("enabled", rule.optBoolean("enabled")))
         }
@@ -380,7 +581,7 @@ class MainActivity : Activity() {
         val hidden = CardSync.hidden(this)
         for (id in hidden.keys())
             cards.put(JSONObject().put("id", id).put("name", hidden.optString(id).ifBlank { id })
-                .put("sizeKb", 0).put("updatedAt", "已从手机移除").put("revision", "—").put("discarded", true))
+                .put("sizeKb", 0).put("updatedAt", Lang.s(this, R.string.card_removed)).put("revision", "—").put("discarded", true))
         val logs = JSONArray()
         Store.logTail(this, 40).lineSequence().filter { it.isNotBlank() }.toList().asReversed().forEach { line ->
             logs.put(JSONObject().put("time", line.take(14)).put("level", "INFO").put("message", line.drop(14).trim()))
@@ -390,12 +591,12 @@ class MainActivity : Activity() {
         for ((key, value) in listOf(
             "CLIENT" to Store.versionName(this),
             "SDK" to Build.VERSION.SDK_INT.toString(),
-            "上次同步" to time(preferences.getLong("sync_at", 0)),
-            "下次定时" to time(preferences.getLong("next_change_at", 0)),
-            "没传回的点击" to "${CardSync.pendingCount(this)} 条",
-            "没传回的编辑" to "${CardData.dirty(this).size} 张",
-            "编辑同步" to (preferences.getString("data_sync_error", null) ?: "正常"),
-            "渲染缓存" to Store.human(frames),
+            Lang.s(this, R.string.diag_last_sync) to time(preferences.getLong("sync_at", 0)),
+            Lang.s(this, R.string.diag_next_timed) to time(preferences.getLong("next_change_at", 0)),
+            Lang.s(this, R.string.diag_unsent_taps) to Lang.s(this, R.string.diag_count_taps, CardSync.pendingCount(this)),
+            Lang.s(this, R.string.diag_unsent_edits) to Lang.s(this, R.string.diag_count_cards, CardData.dirty(this).size),
+            Lang.s(this, R.string.diag_edit_sync) to (preferences.getString("data_sync_error", null) ?: Lang.s(this, R.string.diag_ok)),
+            Lang.s(this, R.string.diag_render_cache) to Store.human(frames),
         )) diagnostics.put(JSONArray().put(key).put(value))
         return JSONObject().put("theme", if (dark) "dark" else "light").put("mode", mode)
             .put("serverUrl", CardSync.coreUrl(this)).put("paired", paired).put("pairing", pairing)
@@ -404,7 +605,9 @@ class MainActivity : Activity() {
             .put("chimeOnPush", Sound.chimeOn(this)).put("notifyBar", Notify.on(this) && Notify.allowed(this))
             .put("quietHours", Sound.nightQuiet(this)).put("exactAlarms", CardSync.exactAlarmsAllowed(this))
             .put("scaleX", preferences.getFloat("cal_kx", 1f).toDouble()).put("scaleY", preferences.getFloat("cal_ky", 1f).toDouble())
-            .put("diagnostics", diagnostics)
+            .put("diagnostics", diagnostics).put("lang", Lang.code(this)).put("langChoice", Lang.choice(this))
+            .put("music", paired && preferences.getBoolean("music_on", false))
+            .put("musicTell", preferences.getBoolean(MusicService.TELL, false))
     }
 
     private fun copyDiagnostics() {
@@ -424,7 +627,7 @@ class MainActivity : Activity() {
         }
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("glint-screen", details))
-        message("诊断复制好了")
+        message(Lang.s(this, R.string.m_diag_copied))
     }
 
     private fun publish() {
@@ -444,8 +647,26 @@ internal object PhoneUiAssets {
     const val ENTRY = "https://$HOST${PREFIX}index.html"
     private val filePath = Regex("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 
+    /** Song covers for the music page, fetched by the app (the page itself may only load its own files). */
+    private val covers = object : android.util.LruCache<String, Pair<String, ByteArray>>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Pair<String, ByteArray>) = value.second.size
+    }
+
+    private fun cover(raw: String?): WebResourceResponse {
+        val u = raw?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return blocked()
+        // 只放行网易云的图片服务器，别的地址一律不取
+        if (u.scheme != "https" || u.userInfo != null || !(u.host.orEmpty().endsWith(".music.126.net"))) return blocked()
+        val hit = covers.get(raw) ?: runCatching {
+            val r = Net.request(raw)
+            val mime = r.headers["content-type"].orEmpty().substringBefore(';').trim()
+            if (r.ok && mime.startsWith("image/")) (mime to r.body).also { covers.put(raw, it) } else null
+        }.getOrNull() ?: return blocked()
+        return WebResourceResponse(hit.first, null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), ByteArrayInputStream(hit.second))
+    }
+
     fun serve(assets: android.content.res.AssetManager, url: Uri, method: String): WebResourceResponse {
         val path = url.encodedPath.orEmpty()
+        if (method == "GET" && url.scheme == "https" && url.encodedAuthority == HOST && path == "/music-cover") return cover(url.getQueryParameter("u"))
         if (method != "GET" || url.scheme != "https" || url.encodedAuthority != HOST || !path.startsWith(PREFIX))
             return blocked()
         val relative = path.removePrefix(PREFIX)

@@ -28,7 +28,7 @@ const browser = await chromium.launch({
   headless: true,
   env: { ...process.env, TEMP: tmpdir(), TMP: tmpdir() },
 });
-const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'zh-CN' });
 const errors = [], requests = [], checks = [];
 await context.tracing.start({ screenshots: true, snapshots: true });
 await context.addInitScript(() => {

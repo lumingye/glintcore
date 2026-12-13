@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- 卡片数据：不写或 {"label":"戳一下","icon":"✦"} → 点一下回传 poke 给 AI（screen_events）；{"open":"todo","label":"待办","icon":"✓"} → 点一下在弹窗里打开 todo 这张卡。 --><html><head><meta charset="utf-8"><title>Button</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-family:serif}
+.card{position:absolute;inset:0;border-radius:clamp(10px,14vmin,22px);background:#f6efe3;color:#3a3530;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;text-align:center;padding:6vmin}
+.big{font-size:44vmin;line-height:1;font-weight:bold;color:#1e9c96}
+.sub{font-size:clamp(8px,11vmin,15px);color:#8a7d6b;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+html[data-size=mini] .sub{font-size:13vmin}
+.btn{width:62vmin;height:62vmin;border-radius:50%;background:#1e9c96;color:#f6efe3;display:flex;align-items:center;justify-content:center;font-size:30vmin;box-shadow:0 1.5vmin 0 #157570}
+.f{display:none;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:3vmin}
+html[data-state=main] .main,html[data-state=sent] .sent{display:flex}
+.sent .btn{background:#f2994a;box-shadow:0 1.5vmin 0 #c46f26}
+html[data-size=mini] .sub{display:none}</style></head><body><div class="card"><div class="f main"><div class="btn" id="b"></div><div class="sub" id="s"></div></div><div class="f sent"><div class="btn" data-action="back" data-goto="main">✓</div><div class="sub">Sent</div></div></div>
+<script>
+var d=(glint.data)||{};
+var b=document.getElementById('b');
+if(d.open){b.setAttribute('data-open',d.open);b.textContent=d.icon||'↗';document.getElementById('s').textContent=d.label||'Open';}
+else{b.setAttribute('data-action','poke');b.setAttribute('data-goto','sent');b.textContent=d.icon||'✦';document.getElementById('s').textContent=d.label||'Poke';}
+glint.states=d.open?['main']:['main','sent'];
+</script></body></html>

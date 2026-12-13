@@ -17,15 +17,18 @@ import {
   Sparkles,
   Plus,
   X,
+  Music,
 } from 'lucide-react';
 import type { WidgetItem, ManagerMode } from '../model';
 import type { PhoneAction, PhoneState } from '../phoneState';
 import GlintCoreWordmark from './GlintCoreWordmark';
+import { makeT, LANG_CHOICES } from '../i18n';
 import { AsciiDissolve, AsciiSpinner, AsciiSyncBar, ScrambleText } from './AsciiMotion';
+import MusicTab from './MusicTab';
 
-export type PhoneTab = 'widgets' | 'storage' | 'settings';
+export type PhoneTab = 'widgets' | 'music' | 'storage' | 'settings';
 
-const TAB_ORDER: PhoneTab[] = ['widgets', 'storage', 'settings'];
+const TAB_ORDER: PhoneTab[] = ['widgets', 'music', 'storage', 'settings'];
 
 /** Tab content slides in the direction of travel with a soft blur. */
 const TAB_VARIANTS: Variants = {
@@ -52,7 +55,8 @@ interface AndroidPhoneAppProps {
 }
 
 export default function AndroidPhoneApp({ state, onAction, message, fill }: AndroidPhoneAppProps) {
-  const { theme, agentName, widgets, cards, renderedCacheKb, logs, chimeOnPush, notifyBar, quietHours } = state;
+  const { theme, agentName, widgets, cards, renderedCacheKb, logs, chimeOnPush, notifyBar, quietHours, musicTell } = state;
+  const t = useMemo(() => makeT(state.lang), [state.lang]);
   const [[activeTab, tabDir], setTabState] = useState<[PhoneTab, number]>(['widgets', 0]);
   const setActiveTab = (next: PhoneTab) =>
     setTabState(([prev]) => [
@@ -67,6 +71,11 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
   // 弹窗里拨过的提醒开关，按「确定」才一起保存
   const [ruleDraft, setRuleDraft] = useState<Record<string, boolean>>({});
   const [storageSubtab, setStorageSubtab] = useState<'active' | 'discarded'>('active');
+  // 音乐页只在服务器开了音乐时出现
+  const musicOn = !!state.music;
+  const tabs = TAB_ORDER.filter((x) => x !== 'music' || musicOn);
+  const tabNo = (x: PhoneTab) => `${String(tabs.indexOf(x) + 1).padStart(2, '0')} / ${String(tabs.length).padStart(2, '0')}`;
+  const musicBack = useRef<(() => boolean) | null>(null);
   const [debugOpen, setDebugOpen] = useState(false);
   const [serverSheetOpen, setServerSheetOpen] = useState(false);
   const [agentSheetOpen, setAgentSheetOpen] = useState(false);
@@ -138,12 +147,20 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
       else if (serverSheetOpen) setServerSheetOpen(false);
       else if (agentSheetOpen) setAgentSheetOpen(false);
       else if (repairing && !state.pairing) setRepairing(false);
+      else if (activeTab === 'music' && musicBack.current?.()) return true;
       else if (activeTab !== 'widgets') setActiveTab('widgets');
       else return false;
       return true;
     };
     return () => { delete window.glintPhoneBack; };
   }, [editingWidgetId, serverSheetOpen, agentSheetOpen, repairing, state.pairing, activeTab]);
+  useEffect(() => {
+    window.glintPhoneOpen = (page) => {
+      if (page === 'music' && musicOn) setActiveTab('music');
+    };
+    if (!musicOn && activeTab === 'music') setActiveTab('widgets');
+    return () => { delete window.glintPhoneOpen; };
+  }, [musicOn, activeTab]);
 
   const formatKb = (kb: number) => {
     if (kb >= 1024) return `${(kb / 1024).toFixed(2)} MB`;
@@ -151,9 +168,9 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
   };
 
   const managerLabel = (mode: ManagerMode) => {
-    if (mode === 'agent') return `${agentName} 管`;
-    if (mode === 'user') return '我管';
-    return '一起管';
+    if (mode === 'agent') return t('managerAgent', { agent: agentName });
+    if (mode === 'user') return t('managerUser');
+    return t('managerShared');
   };
 
   const selectedWidget = widgets.find((w) => w.id === editingWidgetId);
@@ -171,7 +188,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
   const handleClearCache = () => {
     if (cacheAnimation.current) return;
     if (renderedCacheKb === 0) {
-      showToast('渲染缓存已是空的');
+      showToast(t('cacheEmpty'));
       return;
     }
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -202,7 +219,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
     if (state.pairing) return;
     const code = pairCode.replace(/[-\s]/g, '');
     if (!/^\d{6}$/.test(code)) {
-      showToast('输入 6 位配对码');
+      showToast(t('enterCode6'));
       return;
     }
     setPairCode('');
@@ -303,16 +320,16 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
             <GlintCoreWordmark
               variant="phone"
               theme={theme}
-              subtitle="光隙核心"
+              subtitle={t('wordmarkSub')}
               metaLeft="OPEN SOURCE · ANDROID"
-              metaRight="自托管 · 桌面卡片中枢"
+              metaRight={t('wordmarkMeta')}
             />
 
             <p
               className="mt-7 text-[13px] leading-[1.8]"
               style={{ color: c.textSecondary }}
             >
-              连接你自己的服务器后，{agentName} 放置的卡片会直接呈现在手机桌面小组件上。无需注册账号。
+              {t('pairIntro', { agent: agentName })}
             </p>
 
             {/* Subtle hairline dot ornament */}
@@ -332,13 +349,13 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   className="block text-[11px] font-mono tracking-[0.08em] uppercase mb-1.5"
                   style={{ color: c.textSecondary }}
                 >
-                  服务器地址 · SERVER URL
+                  {t('serverUrlLabel')}
                 </label>
                 <input
                   type="text"
                   value={draftUrl}
                   onChange={(e) => setDraftUrl(e.target.value)}
-                  aria-label="服务器地址"
+                  aria-label={t('serverUrlAria')}
                   inputMode="url"
                   placeholder="https://your-server.example"
                   className="w-full h-12 rounded-xl border px-3.5 text-[13.5px] font-mono outline-none transition-colors"
@@ -355,16 +372,16 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   className="block text-[11px] font-mono tracking-[0.08em] uppercase mb-1.5"
                   style={{ color: c.textSecondary }}
                 >
-                  配对码 · PAIRING CODE
+                  {t('pairCodeLabel')}
                 </label>
                 <input
                   type="text"
                   value={pairCode}
                   onChange={(e) => setPairCode(e.target.value)}
-                  aria-label="配对码"
+                  aria-label={t('pairCodeAria')}
                   inputMode="numeric"
                   autoComplete="off"
-                  placeholder="输入服务器生成的 6 位配对码"
+                  placeholder={t('pairCodePlaceholder')}
                   className="w-full h-12 rounded-xl border px-3.5 text-[15px] font-mono tracking-[0.2em] outline-none transition-colors"
                   style={{
                     backgroundColor: c.surface,
@@ -383,11 +400,11 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   color: c.accentText,
                 }}
               >
-                <span>{state.pairing ? '正在配对' : '配对并连接服务器'}</span>
+                <span>{state.pairing ? t('pairing') : t('pairSubmit')}</span>
                 {state.pairing ? <AsciiSpinner /> : <ArrowRight className="w-4 h-4" />}
               </button>
               {state.error && <p role="status" className="text-[12px]" style={{ color: c.err }}>{state.error}</p>}
-              {repairing && !state.pairing && <button type="button" className="text-[13px]" onClick={() => setRepairing(false)}>取消</button>}
+              {repairing && !state.pairing && <button type="button" className="text-[13px]" onClick={() => setRepairing(false)}>{t('cancel')}</button>}
             </form>
           </div>
 
@@ -395,7 +412,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
             className="pt-4 border-t flex items-center justify-between text-[11px]"
             style={{ borderColor: c.hairline, color: c.textTertiary }}
           >
-            <span>仅连接自托管实例</span>
+            <span>{t('selfHostedOnly')}</span>
             <span className="font-mono">NO ACCOUNT</span>
           </div>
         </div>
@@ -404,7 +421,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
           {/* MAIN APP HEADER */}
           <div className="relative z-10 shrink-0 px-5 pt-2 pb-4">
           <div className="h-8 flex items-center justify-between">
-            <GlintCoreWordmark variant="bar" theme={theme} />
+            <GlintCoreWordmark variant="bar" theme={theme} subtitle={t('wordmarkSub')} />
 
             {/* Subtle Live Connection Indicator Pill */}
             <button
@@ -443,10 +460,10 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
               )}
               <span>
                 {stateMode === 'syncing'
-                  ? '同步中'
+                  ? t('syncing')
                   : stateMode === 'offline'
-                    ? '连不上'
-                    : '已连接'}
+                    ? t('offline')
+                    : t('connected')}
               </span>
             </button>
           </div>
@@ -459,7 +476,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
             >
               <ScrambleText
                 text={
-                  activeTab === 'widgets' ? '小组件' : activeTab === 'storage' ? '卡片和存储' : '设置'
+                  activeTab === 'widgets' ? t('tabWidgets') : activeTab === 'music' ? t('musicTab') : activeTab === 'storage' ? t('tabStorageTitle') : t('tabSettings')
                 }
               />
             </h1>
@@ -468,12 +485,11 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
               style={{ color: c.textTertiary }}
             >
               <div>
-                {activeTab === 'widgets' && '01 / 03'}
-                {activeTab === 'storage' && '02 / 03'}
-                {activeTab === 'settings' && '03 / 03'}
+                {tabNo(activeTab)}
               </div>
               <div>
                 {activeTab === 'widgets' && `WIDGETS · ${displayWidgets.length}`}
+                {activeTab === 'music' && 'MUSIC'}
                 {activeTab === 'storage' && formatKb(totalStorageKb)}
                 {activeTab === 'settings' && 'PREFERENCES'}
               </div>
@@ -499,7 +515,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   }}
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <div className="text-[12.5px] font-medium">正在同步卡片与桌面组件</div>
+                    <div className="text-[12.5px] font-medium">{t('syncingBanner')}</div>
                     <span className="text-[10.5px]" style={{ color: c.textSecondary }}>
                       <AsciiSpinner variant="moon" />
                     </span>
@@ -536,13 +552,13 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                     <WifiOff className="w-4 h-4 mt-0.5 shrink-0" style={{ color: c.err }} />
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-medium" style={{ color: c.err }}>
-                        连不上服务器
+                        {t('cantReach')}
                       </div>
                       <div
                         className="mt-0.5 text-[11.5px] leading-relaxed"
                         style={{ color: c.textSecondary }}
                       >
-                        {state.error ?? '连接失败'}。桌面继续显示本地缓存。
+                        {state.error ?? t('connectFailed')}{t('keepsCache')}
                       </div>
                       <div className="mt-2.5 flex items-center gap-2">
                         <button
@@ -551,7 +567,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                           className="h-8 rounded-lg px-3 text-[12px] font-medium cursor-pointer transition-opacity hover:opacity-85"
                           style={{ backgroundColor: c.accentBg, color: c.accentText }}
                         >
-                          重试连接
+                          {t('retry')}
                         </button>
                         <button
                           type="button"
@@ -567,7 +583,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                             color: c.textPrimary,
                           }}
                         >
-                          检查地址
+                          {t('checkAddress')}
                         </button>
                       </div>
                     </div>
@@ -580,6 +596,12 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
           {/* MAIN SCROLLABLE CONTENT AREA */}
           <div className="relative z-10 flex-1 overflow-y-auto thin-scroll px-4 pb-24">
             <AnimatePresence mode="wait" custom={tabDir}>
+              {activeTab === 'music' && (
+                <motion.div key="tab-music" custom={tabDir} variants={TAB_VARIANTS} initial="enter" animate="center" exit="exit">
+                  <MusicTab t={t} c={c} agent={agentName} onAction={onAction} backRef={musicBack} />
+                </motion.div>
+              )}
+
               {/* TAB 1: WIDGETS */}
               {activeTab === 'widgets' && (
                 <motion.div
@@ -627,20 +649,20 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                         className="text-[16px] font-medium"
                         style={{ fontFamily: 'var(--font-serif)' }}
                       >
-                        桌面上还没有小组件
+                        {t('noWidgets')}
                       </h2>
                       <p
                         className="mt-1 text-[12.5px] leading-relaxed"
                         style={{ color: c.textSecondary }}
                       >
-                        卡片只显示在手机桌面上，请先添加一个小组件：
+                        {t('addWidgetIntro')}
                       </p>
 
                       <ol className="mt-3.5 space-y-2.5">
                         {[
-                          '回到手机桌面，长按任意空白处',
-                          '点开「小组件」，找到 GlintCore',
-                          '拖放到桌面后，回到这里即可选择谁来管',
+                          t('step1'),
+                          t('step2'),
+                          t('step3'),
                         ].map((step, i) => (
                           <li key={i} className="flex items-start gap-2.5 text-[12.5px]">
                             <span
@@ -668,7 +690,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                         }}
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        <span>刷新检测桌面小组件</span>
+                        <span>{t('refreshWidgets')}</span>
                       </button>
                     </div>
                   ) : (
@@ -677,19 +699,19 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                         className="px-1 pb-1 flex items-center justify-between text-[11px]"
                         style={{ color: c.textTertiary }}
                       >
-                        <span>点按条目修改「谁管」或切换卡片</span>
+                        <span>{t('tapToEdit')}</span>
                         <span className="font-mono">NO PREVIEW</span>
                       </div>
 
-                      <div className="flex flex-wrap gap-1 py-1" aria-label="按管理方式过滤">
+                      <div className="flex flex-wrap gap-1 py-1" aria-label={t('filterAria')}>
                           {(['all', 'agent', 'user', 'shared'] as const).map((filter) => (
                             <button key={filter} type="button" aria-pressed={widgetFilter === filter}
                               className="min-h-10 rounded-full px-3 text-[12px]"
                               style={{ backgroundColor: widgetFilter === filter ? c.subtle : 'transparent', color: c.textPrimary }}
-                              onClick={() => setWidgetFilter(filter)}>{filter === 'all' ? '全部' : managerLabel(filter)}</button>
+                              onClick={() => setWidgetFilter(filter)}>{filter === 'all' ? t('all') : managerLabel(filter)}</button>
                           ))}
                         </div>
-                        {displayWidgets.length === 0 && <p className="py-4 text-[13px]" style={{ color: c.textSecondary }}>这一栏没有小组件</p>}
+                        {displayWidgets.length === 0 && <p className="py-4 text-[13px]" style={{ color: c.textSecondary }}>{t('emptyFilter')}</p>}
                         {displayWidgets.map((widget, index) => {
                         const linkedCard = cards.find(
                           (item) => item.id === widget.cardId && !item.discarded
@@ -718,7 +740,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                                     color: c.textPrimary,
                                   }}
                                 >
-                                  {widget.number} 号
+                                  {t('widgetNumber', { n: widget.number })}
                                 </span>
                                 <span
                                   className="font-mono text-[11px]"
@@ -770,7 +792,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                                   className="text-[10.5px]"
                                   style={{ color: c.textTertiary }}
                                 >
-                                  当前显示卡片
+                                  {t('currentCard')}
                                 </div>
                                 <div className="relative mt-0.5 h-[22px] overflow-hidden text-[15px] font-medium">
                                   <AnimatePresence mode="popLayout" initial={false}>
@@ -782,7 +804,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                                       exit={{ y: -18, opacity: 0, filter: 'blur(3px)' }}
                                       transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
                                     >
-                                      {linkedCard ? linkedCard.name : '未指定卡片'}
+                                      {linkedCard ? linkedCard.name : t('noCardPicked')}
                                     </motion.div>
                                   </AnimatePresence>
                                 </div>
@@ -809,7 +831,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                         className="pt-3 px-1 flex items-center justify-between text-[11px]"
                         style={{ color: c.textTertiary }}
                       >
-                        <span>长按手机桌面可增删小组件</span>
+                        <span>{t('longPressHint')}</span>
                         <span className="font-mono">· · +</span>
                       </div>
                     </>
@@ -839,7 +861,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                           className="text-[11px]"
                           style={{ color: c.textSecondary }}
                         >
-                          本机共占用空间
+                          {t('totalUsed')}
                         </div>
                         <div
                           className="mt-0.5 text-[30px] leading-none tracking-tight"
@@ -849,8 +871,8 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                         </div>
                       </div>
                       <div className="text-right font-mono text-[10.5px] leading-[1.6]" style={{ color: c.textTertiary }}>
-                        <div>卡片 {formatKb(totalCardKb)}</div>
-                        <div>画好的图 {formatKb(shownCacheKb)}</div>
+                        <div>{t('cardsSize', { size: formatKb(totalCardKb) })}</div>
+                        <div>{t('renderedSize', { size: formatKb(shownCacheKb) })}</div>
                       </div>
                     </div>
 
@@ -902,7 +924,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                       ) : (
                         <span className="flex items-center gap-2">
                           <Trash2 className="w-3.5 h-3.5 opacity-70" />
-                          清理画好的图
+                          {t('clearRendered')}
                         </span>
                       )}
                       <span className="font-mono text-[11px]">
@@ -918,8 +940,8 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   >
                     {(
                       [
-                        { key: 'active', label: `手机上存的卡 (${activeCards.length})` },
-                        { key: 'discarded', label: `不要的 (${discardedCards.length})` },
+                        { key: 'active', label: t('tabStored', { n: activeCards.length }) },
+                        { key: 'discarded', label: t('tabDiscarded', { n: discardedCards.length }) },
                       ] as const
                     ).map((seg) => {
                       const isSelected = storageSubtab === seg.key;
@@ -960,7 +982,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                         className="py-10 text-center text-[12.5px]"
                         style={{ color: c.textTertiary }}
                       >
-                        {storageSubtab === 'active' ? '手机上暂无已存卡片' : '暂无不要的卡片'}
+                        {storageSubtab === 'active' ? t('noStored') : t('noDiscarded')}
                       </div>
                     ) : (
                       <AnimatePresence initial={false} mode="popLayout">
@@ -1004,7 +1026,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                                 color: c.textSecondary,
                               }}
                             >
-                              不要这张
+                              {t('discard')}
                             </button>
                           ) : (
                             <button
@@ -1017,7 +1039,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                               }}
                             >
                               <RotateCcw className="w-3 h-3" />
-                              恢复
+                              {t('restore')}
                             </button>
                           )}
                         </motion.div>
@@ -1059,7 +1081,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <Server className="w-3.5 h-3.5 opacity-60" />
-                            <span className="text-[14px] font-medium">服务器地址与配对</span>
+                            <span className="text-[14px] font-medium">{t('serverAndPairing')}</span>
                           </div>
                           <div
                             className="mt-1 font-mono text-[11.5px] truncate"
@@ -1073,7 +1095,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                             className="text-[11px]"
                             style={{ color: stateMode === 'offline' ? c.err : c.ok }}
                           >
-                            {stateMode === 'offline' ? '已断开' : '已配对'}
+                            {stateMode === 'offline' ? t('disconnected') : t('paired')}
                           </span>
                           <ChevronRight className="w-4 h-4" style={{ color: c.textTertiary }} />
                         </div>
@@ -1090,12 +1112,12 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                         style={{ borderColor: c.hairline }}
                       >
                         <div>
-                          <div className="text-[14px] font-medium">助手称呼</div>
+                          <div className="text-[14px] font-medium">{t('assistantName')}</div>
                           <div
                             className="mt-0.5 text-[11.5px]"
                             style={{ color: c.textTertiary }}
                           >
-                            用于「{agentName} 管」与推送提示
+                            {t('assistantNameHint', { agent: agentName })}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -1125,20 +1147,30 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                     >
                       {[
                         {
-                          label: `${agentName} 放了东西时叮一声`,
+                          label: t('chimeRow', { agent: agentName }),
                           checked: chimeOnPush,
                           onChange: (value: boolean) => onAction({ type: 'setting', name: 'chimeOnPush', value }),
                         },
                         {
-                          label: '通知栏也提醒一下',
+                          label: t('notifyRow'),
                           checked: notifyBar,
                           onChange: (value: boolean) => onAction({ type: 'setting', name: 'notifyBar', value }),
                         },
                         {
-                          label: '夜里 0 点到 8 点不响',
+                          label: t('quietRow'),
                           checked: quietHours,
                           onChange: (value: boolean) => onAction({ type: 'setting', name: 'quietHours', value }),
                         },
+                        // 放歌时告诉助手：放过的歌一直记在服务器上（助手想看再看）；打开后每首还会给助手留一条
+                        ...(state.music
+                          ? [
+                              {
+                                label: t('musicTellRow', { agent: agentName }),
+                                checked: !!musicTell,
+                                onChange: (value: boolean) => onAction({ type: 'setting', name: 'musicTell', value }),
+                              },
+                            ]
+                          : []),
                       ].map((row) => (
                         <div
                           key={row.label}
@@ -1176,9 +1208,21 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   <div className="gc-glass rounded-2xl border" style={{ backgroundColor: c.surface, borderColor: c.hairline }}>
                     <button type="button" className="w-full px-4 min-h-12 flex items-center justify-between gap-2 text-[13px]"
                       onClick={() => onAction({ type: 'exactAlarms' })}>
-                      <span>定时卡按时出现</span>
-                      <span style={{ color: c.textSecondary }}>{state.exactAlarms ? '已允许' : '去设置'}</span>
+                      <span>{t('exactAlarms')}</span>
+                      <span style={{ color: c.textSecondary }}>{state.exactAlarms ? t('allowed') : t('goSettings')}</span>
                     </button>
+                  </div>
+
+                  <div className="gc-glass rounded-2xl border px-4 py-3" style={{ backgroundColor: c.surface, borderColor: c.hairline }}>
+                    <div className="text-[13px]">{t('language')}</div>
+                    <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label={t('language')}>
+                      {([['system', t('langSystem')], ...LANG_CHOICES] as [string, string][]).map(([value, label]) => (
+                        <button key={value} type="button" aria-pressed={(state.langChoice ?? 'system') === value}
+                          className="min-h-10 rounded-full px-3 text-[12px]"
+                          style={{ backgroundColor: (state.langChoice ?? 'system') === value ? c.subtle : 'transparent', color: c.textPrimary }}
+                          onClick={() => onAction({ type: 'lang', value })}>{label}</button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Collapsible Debug Accordion (Hidden by default) */}
@@ -1194,7 +1238,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                       <div className="flex items-center gap-2">
                         <Terminal className="w-3.5 h-3.5" style={{ color: c.textTertiary }} />
                         <span className="text-[13.5px]" style={{ color: c.textSecondary }}>
-                          调试
+                          {t('debug')}
                         </span>
                       </div>
                       <motion.div
@@ -1249,19 +1293,19 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                             </div>
 
                             <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
-                              <label className="text-[11px]">宽度系数
-                                <input aria-label="宽度系数" inputMode="decimal" value={scaleX} onChange={(e) => setScaleX(e.target.value)}
+                              <label className="text-[11px]">{t('scaleX')}
+                                <input aria-label={t('scaleX')} inputMode="decimal" value={scaleX} onChange={(e) => setScaleX(e.target.value)}
                                   className="mt-1 w-full rounded-lg border px-2 py-2 font-mono" style={{ borderColor: c.hairline }} />
                               </label>
-                              <label className="text-[11px]">高度系数
-                                <input aria-label="高度系数" inputMode="decimal" value={scaleY} onChange={(e) => setScaleY(e.target.value)}
+                              <label className="text-[11px]">{t('scaleY')}
+                                <input aria-label={t('scaleY')} inputMode="decimal" value={scaleY} onChange={(e) => setScaleY(e.target.value)}
                                   className="mt-1 w-full rounded-lg border px-2 py-2 font-mono" style={{ borderColor: c.hairline }} />
                               </label>
                               <button type="button" className="h-10 rounded-lg border px-2 text-[12px]" style={{ borderColor: c.hairline }}
-                                onClick={() => onAction({ type: 'calibrate', x: Number(scaleX), y: Number(scaleY) })}>保存并重画</button>
+                                onClick={() => onAction({ type: 'calibrate', x: Number(scaleX), y: Number(scaleY) })}>{t('saveRedraw')}</button>
                             </div>
                             <button type="button" className="w-full h-10 rounded-xl border text-[12.5px]" style={{ borderColor: c.hairline }}
-                              onClick={() => onAction({ type: 'copyDiagnostics' })}>复制诊断</button>
+                              onClick={() => onAction({ type: 'copyDiagnostics' })}>{t('copyDiag')}</button>
 
                             {/* Sync Now & Redraw All */}
                             <div className="grid grid-cols-2 gap-2">
@@ -1271,7 +1315,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                                 className="h-10 rounded-xl text-[12.5px] font-medium cursor-pointer transition-opacity hover:opacity-85"
                                 style={{ backgroundColor: c.accentBg, color: c.accentText }}
                               >
-                                马上同步
+                                {t('syncNow')}
                               </button>
                               <button
                                 type="button"
@@ -1283,7 +1327,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                                   color: c.textPrimary,
                                 }}
                               >
-                                全部重画
+                                {t('redrawAll')}
                               </button>
                             </div>
                           </div>
@@ -1302,9 +1346,10 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
             style={{ bottom: fill ? "calc(16px + env(safe-area-inset-bottom))" : 16 }}
           >
             <nav
-              aria-label="主导航"
-              className="pointer-events-auto h-[58px] rounded-full border p-1.5 grid grid-cols-3 gc-glass"
+              aria-label={t('mainNav')}
+              className="pointer-events-auto h-[58px] rounded-full border p-1.5 grid gc-glass"
               style={{
+                gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))`,
                 backgroundColor: isDark
                   ? 'rgba(26, 26, 24, 0.6)'
                   : 'rgba(255, 255, 255, 0.62)',
@@ -1313,11 +1358,12 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
             >
               {(
                 [
-                  { id: 'widgets', label: '小组件', icon: LayoutGrid },
-                  { id: 'storage', label: '卡片存储', icon: HardDrive },
-                  { id: 'settings', label: '设置', icon: SlidersHorizontal },
+                  { id: 'widgets', label: t('tabWidgets'), icon: LayoutGrid },
+                  { id: 'music', label: t('musicTab'), icon: Music },
+                  { id: 'storage', label: t('tabStorageNav'), icon: HardDrive },
+                  { id: 'settings', label: t('tabSettings'), icon: SlidersHorizontal },
                 ] as const
-              ).map((tab) => {
+              ).filter((tab) => tabs.includes(tab.id)).map((tab) => {
                 const Icon = tab.icon;
                 const isSelected = activeTab === tab.id;
                 return (
@@ -1394,12 +1440,12 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                     className="text-[18px] font-medium"
                     style={{ fontFamily: 'var(--font-serif)' }}
                   >
-                    {editingWidget.number} 号小组件
+                    {t('widgetTitle', { n: editingWidget.number })}
                   </h3>
                 </div>
                 <button
                   type="button"
-                  aria-label="关闭小组件设置"
+                  aria-label={t('closeSheet')}
                   onClick={() => interactive && setEditingWidgetId(null)}
                   className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer"
                   style={{ backgroundColor: c.subtle }}
@@ -1414,14 +1460,14 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   className="text-[11.5px] font-medium mb-2"
                   style={{ color: c.textSecondary }}
                 >
-                  谁来管这块小组件
+                  {t('whoManages')}
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      { id: 'agent', label: `${agentName} 管`, desc: '由助手自动换卡' },
-                      { id: 'user', label: '我管', desc: '固定显示所选卡' },
-                      { id: 'shared', label: '一起管', desc: '双方均可切换' },
+                      { id: 'agent', label: t('managerAgent', { agent: agentName }), desc: t('descAgent') },
+                      { id: 'user', label: t('managerUser'), desc: t('descUser') },
+                      { id: 'shared', label: t('managerShared'), desc: t('descShared') },
                     ] as const
                   ).map((opt) => {
                     const selected = editingWidget.manager === opt.id;
@@ -1461,7 +1507,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   className="text-[11.5px] font-medium mb-2"
                   style={{ color: c.textSecondary }}
                 >
-                  选择显示的卡片（仅名称与大小）
+                  {t('pickCard')}
                 </div>
                 <div
                   className="rounded-xl border divide-y max-h-[210px] overflow-y-auto no-scrollbar"
@@ -1523,9 +1569,9 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                 </div>
               </div>
               {[
-                { label: '这个小组件的提醒', rules: selectedWidget?.rules },
+                { label: t('widgetReminders'), rules: selectedWidget?.rules },
                 // 选了别的卡，下面马上换成那张卡自己的提醒
-                { label: '跟着这张卡片走的提醒', rules: (editingWidget?.cardId && editingWidget.cardId !== selectedWidget?.cardId)
+                { label: t('cardReminders'), rules: (editingWidget?.cardId && editingWidget.cardId !== selectedWidget?.cardId)
                     ? cards.find((item) => item.id === editingWidget.cardId)?.rules
                     : selectedWidget?.cardRules },
               ].filter(({ rules }) => rules?.length).map(({ label, rules }) => (
@@ -1556,7 +1602,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                 </section>
               ))}
               <button type="button" onClick={commitWidget} className="mt-4 w-full h-12 rounded-xl text-[13px] font-medium"
-                style={{ backgroundColor: c.accentBg, color: c.accentText }}>确定</button>
+                style={{ backgroundColor: c.accentBg, color: c.accentText }}>{t('ok')}</button>
             </motion.div>
           </motion.div>
         )}
@@ -1584,13 +1630,13 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
             >
               <div className="w-9 h-1 rounded-full mx-auto" style={{ backgroundColor: c.hairline }} />
               <h3 className="text-[17px] font-medium" style={{ fontFamily: 'var(--font-serif)' }}>
-                服务器地址与配对
+                {t('serverAndPairing')}
               </h3>
               <input
                 type="text"
                 value={draftUrl}
                 onChange={(e) => setDraftUrl(e.target.value)}
-                aria-label="新的服务器地址"
+                aria-label={t('newServerAria')}
                 className="w-full h-11 rounded-xl border px-3 text-[13px] font-mono outline-none"
                 style={{ backgroundColor: c.canvas, borderColor: c.hairline, color: c.textPrimary }}
               />
@@ -1604,7 +1650,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   className="h-11 rounded-xl border text-[13px] cursor-pointer"
                   style={{ borderColor: c.hairline, color: c.err }}
                 >
-                  解除配对
+                  {t('unpair')}
                 </button>
                 <button
                   type="button"
@@ -1614,7 +1660,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                   className="h-11 rounded-xl text-[13px] font-medium cursor-pointer"
                   style={{ backgroundColor: c.accentBg, color: c.accentText }}
                 >
-                  重新配对
+                  {t('rePair')}
                 </button>
               </div>
             </motion.div>
@@ -1645,18 +1691,18 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
               <div className="w-9 h-1 rounded-full mx-auto" style={{ backgroundColor: c.hairline }} />
               <div>
                 <h3 className="text-[17px] font-medium" style={{ fontFamily: 'var(--font-serif)' }}>
-                  助手称呼
+                  {t('assistantName')}
                 </h3>
                 <p className="mt-0.5 text-[12px]" style={{ color: c.textSecondary }}>
-                  默认「AI」，修改后会同步替换应用内所有提示文案
+                  {t('agentHint')}
                 </p>
               </div>
               <input
                 type="text"
                 value={tempAgentName}
                 onChange={(e) => setTempAgentName(e.target.value)}
-                placeholder="例如：AI / 小星 / 助手"
-                aria-label="助手称呼"
+                placeholder={t('agentPlaceholder')}
+                aria-label={t('assistantName')}
                 maxLength={10}
                 className="w-full h-11 rounded-xl border px-3.5 text-[14px] outline-none"
                 style={{ backgroundColor: c.canvas, borderColor: c.hairline, color: c.textPrimary }}
@@ -1672,7 +1718,7 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                 className="w-full h-11 rounded-xl text-[13.5px] font-medium cursor-pointer"
                 style={{ backgroundColor: c.accentBg, color: c.accentText }}
               >
-                保存称呼
+                {t('saveName')}
               </button>
             </motion.div>
           </motion.div>

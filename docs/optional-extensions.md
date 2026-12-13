@@ -1,4 +1,4 @@
-# 可选扩展：单词卡和每日小知识
+# 可选扩展：单词卡、每日小知识、音乐
 
 这份说明是从 README 里拆出来的。第一次试用请先走通 [README 的第一次上手](../README.md#第一次上手)，再回来启用扩展。
 
@@ -55,3 +55,72 @@ dlc/news/daily_news.sh                                      # 先手动跑一次
 # 每天早上 7 点 05 分生成今天和明天两期（crontab -e）：
 # 5 7 * * * PATH=/path/to/glintcore/.work/news-venv/bin:/usr/local/bin:/usr/bin:/bin /path/to/glintcore/dlc/news/daily_news.sh >> /path/to/glintcore/.work/daily-news.log 2>&1
 ```
+
+## 音乐（`GLINT_DLC=music`）
+
+AI 建歌单，手机上的 Glint 自己放：后台播放，通知栏和锁屏有播放卡，app 里有「音乐」页（歌单、能拖的进度条、同步歌词），还有一个「Glint 音乐」小组件（时间自己走，进度条只在亮屏放歌时每秒推一次）。
+
+**分成两块，第二块可以整块拿掉：**
+
+- `server/core/music.mjs`：通用部分。记哪些歌单是经 Glint 建的、每次改动记一笔、能撤销、重复的歌跳过。**只改经 Glint 建的歌单**，别的歌单一律不碰。手机只认「一首歌的 id」和「一个能放的地址」。
+- `server/core/music-netease.mjs`：网易云音乐来源。⚠️ 用的是网易云网页版的**非官方接口**，网易云改了规则就可能失灵；**上架应用商店的版本不应带这一块**（设 `GLINT_MUSIC_SOURCE=none` 或删掉这个文件）。
+
+**启用：**
+
+```bash
+# 凭证只放在一个 600 权限的文件里，不写进代码、不进 git
+install -m 600 /dev/null /path/to/netease.env
+echo 'NETEASE_MUSIC_U=<网易云网页版登录后 Cookie 里的 MUSIC_U>' > /path/to/netease.env
+
+GLINT_DLC=music \
+GLINT_MUSIC_NETEASE_ENV=/path/to/netease.env \
+GLINT_MUSIC_NETEASE_REAL_IP=<一个国内 IP，服务器在国外时才需要> \
+npm start
+```
+
+| 变量 | 作用 |
+|---|---|
+| `GLINT_MUSIC_NETEASE_ENV` | 凭证文件。不设也能用，只是会员歌放不了、不能建歌单 |
+| `GLINT_MUSIC_NETEASE_REAL_IP` | 服务器在国外时，网易云不给歌；请求里带上这个国内 IP（yt-dlp 等工具的通行做法） |
+| `GLINT_MUSIC_NETEASE_PUBLIC` | `true` 时 AI 建的歌单是公开的；默认私密，只有账号主人看得到 |
+| `GLINT_MUSIC_SOURCE` | `none`：不加载任何来源 |
+
+**接口**（手机的钥匙只能读；写要 `content.write`）：
+
+| 方法 | 地址 | 作用 |
+|---|---|---|
+| GET | `/api/music/lists` | 经 Glint 建的歌单 |
+| GET | `/api/music/lists/<id>` | 歌单里的歌 |
+| POST | `/api/music/lists` | 建歌单 `{name, tracks?: ["netease:123", …]}` |
+| POST | `/api/music/lists/<id>` | 改歌单 `{add?: […], remove?: […], name?}`；已经在的歌跳过 |
+| DELETE | `/api/music/lists/<id>` | 删歌单（能撤销：会按原来的歌重建） |
+| GET | `/api/music/ledger` | 改动记录 |
+| POST | `/api/music/undo` | 撤销最近一笔，或 `{entryId}` 指定一笔 |
+| GET | `/api/music/search?q=` | 搜歌 |
+| GET | `/api/music/stream/<歌 id>` | 现在能放的地址 `{url, expiresAt}`；放不了时带 `reason`：`vip` / `login` / `unavailable` |
+| GET | `/api/music/lyric/<歌 id>` | 歌词 `{lrc, tlrc}` |
+| POST | `/api/music/next` | 塞一首「下一首」`{track, note?}`：手机放歌时每 30 秒来取，插到正在放的这首后面，放到时显示「{助手名} 点的」和那句话 |
+| GET | `/api/music/next` | 塞过的歌、到没到手机上（手机的钥匙取到的是还没送到的） |
+| DELETE | `/api/music/next/<id>` | 手机还没取走前撤回 |
+| GET | `/api/music/plays?limit=` | 用户在 Glint 里放过的歌：放完 / 跳过 / 停下、听了多久、是不是 AI 塞的 |
+
+**AI 怎么用**（`$CORE` 是 Core 地址，`$KEY` 是带 `content.write` 的钥匙）：
+
+```bash
+# 搜歌，拿到 "netease:<数字>" 这样的 id
+curl -s -H "Authorization: Bearer $KEY" "$CORE/api/music/search?q=Clair%20de%20Lune"
+# 建歌单，顺手放几首
+curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"name":"下雪那天","tracks":["netease:123","netease:456"]}' "$CORE/api/music/lists"
+# 偷偷塞一首下一首
+curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"track":"netease:789","note":"外面下雪了"}' "$CORE/api/music/next"
+# 看最近听了什么
+curl -s -H "Authorization: Bearer $KEY" "$CORE/api/music/plays?limit=20"
+```
+
+**播放历史**：手机每放完或切走一首就记一笔（不到 3 秒的不算，断网先存手机里），只存歌名、歌手、听了多久。AI 想看再看，不会推给它。app 设置里有「放歌时告诉{助手名}在听什么」（默认关），打开后每首还会在 AI 的信箱（`/api/agent/inbox`，`kind: music`）留一条。
+
+**手机这边**：服务器没开音乐时，app 里不出现「音乐」页和这个设置；「Glint 音乐」小组件放上去只会显示「还没在放歌」。手机只认「一首歌的 id」和 Core 给的播放地址，凭证从不到手机上；封面经 app 自己转一手，只放行网易云的图片域名（`MainActivity.kt` 里 `music.126.net` 那一行，换来源时改它）。
+
+参考了三个 MIT 项目，见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。

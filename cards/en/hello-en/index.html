@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Hello</title>
+<style>
+/* The simplest interactive card: two faces, a flip button, a switch saved into the card data, a link */
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:system-ui,sans-serif}
+.face{position:absolute;inset:5%;border-radius:22px;display:none;flex-direction:column;justify-content:space-between;
+  padding:clamp(12px,6vmin,22px);box-sizing:border-box;background:#fbf8f2;color:#2b2a27;box-shadow:0 6px 24px -10px rgba(0,0,0,.35)}
+html:not([data-state]) #front, html[data-state=front] #front, html[data-state=back] #back{display:flex}
+h1{margin:0;font-size:clamp(20px,11vmin,40px);font-weight:600;letter-spacing:.02em}
+p{margin:.4em 0 0;font-size:clamp(12px,5vmin,16px);line-height:1.5;color:#6b675f}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.b{padding:.55em 1em;border-radius:999px;font-size:clamp(12px,4.6vmin,15px);background:#2b2a27;color:#fbf8f2}
+.b.o{background:transparent;color:#2b2a27;box-shadow:inset 0 0 0 1px rgba(43,42,39,.35)}
+.heart{font-size:clamp(28px,16vmin,56px);color:#c9c3b8}
+.heart.on{color:#e0565b}
+a{color:#2b7a78}
+</style></head>
+<body>
+<section id="front" class="face">
+  <div>
+    <h1>Hello 👋</h1>
+    <p>This is a sample card. Tap the button below to flip it.</p>
+  </div>
+  <div class="row"><span class="b" data-action="flip" data-goto="back">Flip</span></div>
+</section>
+<section id="back" class="face">
+  <div>
+    <span id="heart" class="heart" data-toggle="liked">♥</span>
+    <p>Tap the heart and it is saved in this card's data (<code>glint.data.liked</code>). Your AI can read it too.</p>
+    <p><a href="https://example.com">Links work too</a></p>
+  </div>
+  <div class="row"><span class="b o" data-action="back" data-goto="front">Flip back</span></div>
+</section>
+<script>
+  glint.states = ["front", "back"];
+  if (glint.data && glint.data.liked) document.getElementById("heart").classList.add("on");
+</script>
+</body></html>

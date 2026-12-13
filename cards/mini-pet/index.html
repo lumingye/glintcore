@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- 没有数据。只有一段动画（data-anim 截帧），换成自己的 SVG 或雪碧图就行。 --><html><head><meta charset="utf-8"><title>小水母</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;font-family:serif}
+.card{position:absolute;inset:0;border-radius:clamp(10px,14vmin,22px);background:#f6efe3;color:#3a3530;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;text-align:center;padding:6vmin}
+.big{font-size:44vmin;line-height:1;font-weight:bold;color:#1e9c96}
+.sub{font-size:clamp(8px,11vmin,15px);color:#8a7d6b;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+html[data-size=mini] .sub{font-size:13vmin}
+.card{padding:0;background:radial-gradient(circle at 50% 35%,#24485c,#0f2433)}
+.pet{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.pet svg{width:78%;height:78%;animation:bob 2400ms ease-in-out infinite}
+.pet .t{animation:wave 2400ms ease-in-out infinite;transform-origin:50% 0}
+@keyframes bob{0%,100%{transform:translateY(6%)}50%{transform:translateY(-6%)}}
+@keyframes wave{0%,100%{transform:skewX(8deg)}50%{transform:skewX(-8deg)}}</style></head><body><div class="card"><div class="pet" data-anim data-anim-frames="16"><svg viewBox="0 0 100 100">
+<path d="M18 46 Q18 14 50 14 Q82 14 82 46 Q74 42 66 46 Q58 42 50 46 Q42 42 34 46 Q26 42 18 46Z" fill="#9fe3dc" opacity=".92"/>
+<path d="M30 40 Q32 24 50 22" stroke="#e8fffb" stroke-width="3" fill="none" stroke-linecap="round" opacity=".7"/>
+<circle cx="40" cy="34" r="2.6" fill="#0f2433"/><circle cx="60" cy="34" r="2.6" fill="#0f2433"/>
+<g class="t" stroke="#9fe3dc" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".85">
+<path d="M28 47 Q24 62 30 76"/><path d="M41 48 Q37 66 43 86"/><path d="M50 48 Q50 66 50 90"/><path d="M59 48 Q63 66 57 86"/><path d="M72 47 Q76 62 70 76"/></g>
+<circle cx="66" cy="20" r="1.4" fill="#f2994a"/></svg></div></div>
+<script>
+var d=(glint.data)||{};
+glint.states=['main'];
+</script></body></html>

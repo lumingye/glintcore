@@ -1,5 +1,6 @@
 // glint 运行时：卡片网页里用 glint.setState(name) 切状态，
-// 能点的元素写 data-action（可加 data-goto="状态名"）。
+// 能点的元素写 data-action（可加 data-goto="状态名"）；data-card="卡片id" 点一下把这个小组件换成那张卡；
+// data-open="卡片id" 点一下在弹窗里整张打开那张卡（1×1 按钮用这个）。
 // 手机端调用 glint.__render(name)，画完通过 GlintNative.ready 回报按钮位置。
 (function () {
   var g = (window.glint = window.glint || {});
@@ -15,10 +16,19 @@
     document.documentElement.setAttribute('data-state', name);
   };
 
+  // 弹窗里整张打开一张卡（data-open）：卡片是活的网页，点 data-goto 直接翻面
+  g.__live = function () {
+    if (!document.documentElement.getAttribute('data-state') && g.states.length) g.setState(g.states[0]);
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest ? e.target.closest('[data-goto]') : null;
+      if (el) g.setState(el.getAttribute('data-goto'));
+    });
+  };
+
   g.collect = function () {
     var out = [];
     var vw = window.innerWidth, vh = window.innerHeight, pad = 4;
-    var els = document.querySelectorAll('[data-action], [data-href], a[href], [data-edit], [data-toggle]');
+    var els = document.querySelectorAll('[data-action], [data-href], a[href], [data-edit], [data-toggle], [data-card], [data-open]');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       var st = getComputedStyle(el);
@@ -31,8 +41,8 @@
       if (x2 <= x || y2 <= y) continue;
       var href = el.getAttribute('data-href') || (el.tagName === 'A' ? el.href : null);
       if (href && !/^https?:\/\//i.test(href)) href = null; // 只开网页链接
-      var edit = el.getAttribute('data-edit'), toggle = el.getAttribute('data-toggle');
-      var action = el.getAttribute('data-action') || (href ? 'link' : edit ? 'edit' : toggle ? 'toggle:' + toggle : null);
+      var edit = el.getAttribute('data-edit'), toggle = el.getAttribute('data-toggle'), card = el.getAttribute('data-card'), open = el.getAttribute('data-open');
+      var action = el.getAttribute('data-action') || (href ? 'link' : edit ? 'edit' : toggle ? 'toggle:' + toggle : card ? 'card:' + card : open ? 'open:' + open : null);
       if (!action) continue;
       out.push({
         action: action,
@@ -40,6 +50,8 @@
         sound: el.getAttribute('data-sound'),
         edit: edit,
         toggle: toggle,
+        card: card,
+        open: open,
         goto: el.getAttribute('data-goto'),
         x: x, y: y, w: x2 - x, h: y2 - y
       });
@@ -115,7 +127,7 @@
           var r = el.getBoundingClientRect();
           var x = Math.max(0, r.left), y = Math.max(0, r.top);
           var x2 = Math.min(window.innerWidth, r.right), y2 = Math.min(window.innerHeight, r.bottom);
-          var n = Math.max(2, Math.min(24, parseInt(el.getAttribute('data-anim-frames'), 10) || 12));
+          var n = Math.max(2, Math.min(48, parseInt(el.getAttribute('data-anim-frames'), 10) || 12));
           g.__animDur = animDuration(el);
           g.__animN = n;
           payload.anim = { x: x, y: y, w: x2 - x, h: y2 - y, frames: n, ms: g.__animDur };

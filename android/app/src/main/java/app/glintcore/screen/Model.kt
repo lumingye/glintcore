@@ -16,6 +16,10 @@ data class Hotspot(
     val sound: String? = null,
     val edit: String? = null,
     val toggle: String? = null,
+    /** data-card：点一下把这个小组件换成指定的卡 */
+    val card: String? = null,
+    /** data-open：点一下在弹窗里整张打开指定的卡 */
+    val open: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("action", action)
@@ -24,6 +28,8 @@ data class Hotspot(
         .put("sound", sound ?: JSONObject.NULL)
         .put("edit", edit ?: JSONObject.NULL)
         .put("toggle", toggle ?: JSONObject.NULL)
+        .put("card", card ?: JSONObject.NULL)
+        .put("open", open ?: JSONObject.NULL)
         .put("x", x.toDouble())
         .put("y", y.toDouble())
         .put("w", w.toDouble())
@@ -39,6 +45,8 @@ data class Hotspot(
             h = o.optDouble("h", 0.0).toFloat(),
             edit = if (o.isNull("edit")) null else o.optString("edit").takeIf { it.isNotBlank() && !it.contains("..") && !it.startsWith("/") },
             toggle = if (o.isNull("toggle")) null else o.optString("toggle").takeIf { it.isNotBlank() },
+            card = if (o.isNull("card")) null else o.optString("card").takeIf { it.isNotBlank() && it.length <= 64 },
+            open = if (o.isNull("open")) null else o.optString("open").takeIf { it.isNotBlank() && it.length <= 64 && !it.contains("/") && !it.contains("..") },
             sound = if (o.isNull("sound")) null else o.optString("sound").takeIf { it.isNotBlank() && !it.contains("..") },
             href = if (o.isNull("href")) null else o.optString("href").takeIf { it.startsWith("http://") || it.startsWith("https://") },
         )

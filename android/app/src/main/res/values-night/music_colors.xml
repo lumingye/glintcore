@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="music_bg">#E01A1A18</color>
+    <color name="music_text">#F3F3EF</color>
+    <color name="music_text2">#9C9C95</color>
+    <color name="music_text3">#6E6E68</color>
+    <color name="music_track">#26F3F3EF</color>
+    <color name="music_hairline">#14F3F3EF</color>
+    <color name="music_subtle">#0FF3F3EF</color>
+    <color name="music_accent">#F3F3EF</color>
+    <color name="music_on_accent">#0C0C0B</color>
+</resources>
