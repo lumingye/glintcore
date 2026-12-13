@@ -227,7 +227,7 @@ They're all in `cards/`. Take them and use them as they are, or modify them to y
 - **Hello** (`cards/hello`): the simplest interactive example, with two faces, a flip button, a switch that remembers its state, and a link. A good starting point to copy from when writing your own card.
 - **To-do** (`cards/todo`): tick items right on the widget; tap "Edit" to open a small window where you add things and change text. The AI can add to it too.
 - **Sketchpad** (`cards/sketch`): doodle in a small window that pops up over your home screen, and the drawing is pasted onto the widget when you finish. The AI can fetch the drawing back to look at it.
-- **1×1 mini cards** (`cards/mini-*`): a widget the size of a single cell can hold a card too. Four examples: a button (`mini-button`), a counter that goes up by one on each tap (`mini-count`), a small animated pet (`mini-pet`), and one word with a line under it (`mini-word`).
+- **1×1 mini card** (`cards/mini-word`): a widget the size of a single cell can hold a card too. The example is one word with a line under it; longer words shrink to fit.
 
 English versions of the sample cards are in `cards/en/`.
 

@@ -6,7 +6,7 @@
 | `hello/` | 最简单的互动示例：两面、翻面按钮、一个存进卡片数据的开关、一个链接。写新卡可以从它抄起 |
 | `todo/` | 待办：小组件上直接打勾，点「编辑」弹出小窗加删改 |
 | `sketch/` | 小画板：弹出小窗画画，画完显示在小组件上 |
-| `mini-count/` `mini-word/` `mini-pet/` `mini-button/` | 1×1 也能放的小卡：倒数天数、一个字、小水母动画、戳一下（或打开某张卡）。数据写法在各自 index.html 开头的注释和 docs/CORE.md「大小和 1×1」 |
+| `mini-word/` | 1×1 也能放的小卡：一个字加一句话，字多会自动缩小。数据写法在各自 index.html 开头的注释和 docs/CORE.md「大小和 1×1」 |
 | `en/` | 上面几张卡的英文版（文件夹名带 `-en`，卡片 id 也带 `-en`），例如 `card.py put cards/en/hello-en` |
 | `tools/card.py` | 放卡和查看的小工具，见下面 |
 

@@ -192,7 +192,7 @@
 
 两种都只能打开手机上现在可显示的卡。弹窗里的卡是活的：点带 `data-goto` 的地方直接翻面。`data-card` 换上的卡，之后 AI 新指定了卡、或者有新到点的卡，照旧会换掉它。点 `data-action` 的按钮会回传给 AI（`screen_events`），什么都不用加就能当「戳一下」用。
 
-示例：`cards/mini-count`（倒数）、`mini-word`（一个字）、`mini-pet`（小动画）、`mini-button`（戳一下 / 打开某张卡），英文版在 `cards/en/`。
+示例：`cards/mini-word`（一个字），英文版在 `cards/en/`。
 
 ## 给 AI 的信箱和提醒
 
