@@ -97,8 +97,8 @@ object AssetServer {
     }
 
     private fun sizeScript(wDp: Int, hDp: Int): String =
-        "var d=document.documentElement;d.setAttribute('data-size','${sizeTier(wDp, hDp)}');" +
-            "d.style.setProperty('--glint-w','${wDp}px');d.style.setProperty('--glint-h','${hDp}px');"
+        "(function(){var d=document.documentElement;d.setAttribute('data-size','${sizeTier(wDp, hDp)}');" +
+            "d.style.setProperty('--glint-w','${wDp}px');d.style.setProperty('--glint-h','${hDp}px');})();"
 
     private val headers = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-cache")
 

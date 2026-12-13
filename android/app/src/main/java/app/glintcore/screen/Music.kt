@@ -13,6 +13,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import android.view.View
 import android.widget.RemoteViews
 import androidx.media3.common.AudioAttributes
@@ -53,6 +57,10 @@ object MusicApi {
     fun get(ctx: Context, path: String): Net.Response =
         Net.request(CardSync.coreUrl(ctx) + path, token = CardSync.token(ctx))
 
+    /** POST / DELETE with the phone's own key (Core only lets the phone change the music switches). */
+    fun send(ctx: Context, method: String, path: String, json: String? = null): Net.Response =
+        Net.request(CardSync.coreUrl(ctx) + path, method, CardSync.token(ctx), json)
+
     /** Human words for why a song could not be played, in the app language. */
     fun reasonText(ctx: Context, reason: String?): String = when (reason) {
         "vip" -> Lang.s(ctx, R.string.m_music_vip)
@@ -66,9 +74,11 @@ data class MusicTrack(
     val id: String, val title: String, val artist: String, val album: String, val cover: String, val durationMs: Long,
     /** Set on a song the AI slipped in ("下一首放这个"): who and the line they wrote. */
     val from: String = "", val note: String = "",
+    /** 这首歌是从哪张歌单点出来放的（AI 塞的歌为空），播放记录靠它归到歌单。 */
+    val listId: String = "",
 ) {
     fun json(): JSONObject = JSONObject().put("id", id).put("title", title).put("artist", artist)
-        .put("album", album).put("cover", cover).put("durationMs", durationMs).put("from", from).put("note", note)
+        .put("album", album).put("cover", cover).put("durationMs", durationMs).put("from", from).put("note", note).put("listId", listId)
 
     fun mediaItem(): MediaItem = MediaItem.Builder()
         .setMediaId(id)
@@ -81,6 +91,7 @@ data class MusicTrack(
                     putLong("durationMs", durationMs)
                     putString("from", from)
                     putString("note", note)
+                    putString("listId", listId)
                 })
                 .build(),
         )
@@ -90,7 +101,7 @@ data class MusicTrack(
         fun from(o: JSONObject) = MusicTrack(
             o.optString("id"), o.optString("title"), o.optString("artist"),
             o.optString("album"), o.optString("cover"), o.optLong("durationMs"),
-            o.optString("from"), o.optString("note"),
+            o.optString("from"), o.optString("note"), o.optString("listId"),
         )
 
         fun from(item: MediaItem): MusicTrack {
@@ -99,6 +110,7 @@ data class MusicTrack(
                 item.mediaId, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), m.albumTitle?.toString().orEmpty(),
                 m.extras?.getString("cover").orEmpty(), m.extras?.getLong("durationMs") ?: 0L,
                 m.extras?.getString("from").orEmpty(), m.extras?.getString("note").orEmpty(),
+                m.extras?.getString("listId").orEmpty(),
             )
         }
     }
@@ -121,17 +133,93 @@ object MusicBus {
     }
 }
 
+/** 一个播放键的逻辑，App 和桌面小组件共用。不看 isPlaying：缓冲中（网差）也要能点暂停。 */
+fun Player.glintToggle() {
+    if (playWhenReady && playbackState != Player.STATE_ENDED && playbackState != Player.STATE_IDLE) pause()
+    else {
+        if (playbackState == Player.STATE_IDLE) prepare()
+        if (playbackState == Player.STATE_ENDED) seekToDefaultPosition(0)
+        play()
+    }
+}
+
+/**
+ * 桌面小组件在 App 没开时也要能控制播放：用 MediaController 连上播放服务（服务没跑会被拉起），
+ * 在主线程执行命令。控制器全进程只留一个，不随手释放，免得播放中途服务被拆掉。
+ */
+object MusicRemote {
+    private val main = Handler(Looper.getMainLooper())
+    private var future: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
+
+    /** 在主线程跑 [block]，不管成败最后调一次 [done]。 */
+    fun run(ctx: Context, block: (MediaController) -> Unit, done: () -> Unit) {
+        val app = ctx.applicationContext
+        main.post {
+            val c = controller
+            if (c != null && c.isConnected) {
+                runCatching { block(c) }
+                done()
+                return@post
+            }
+            val f = future ?: MediaController.Builder(app, SessionToken(app, ComponentName(app, MusicService::class.java)))
+                .setListener(object : MediaController.Listener {
+                    override fun onDisconnected(controller: MediaController) {
+                        main.post { if (this@MusicRemote.controller === controller) { this@MusicRemote.controller = null; future = null } }
+                    }
+                })
+                .buildAsync().also { future = it }
+            f.addListener({
+                val got = runCatching { f.get() }.getOrNull()
+                if (got == null) {
+                    if (future === f) future = null
+                } else {
+                    controller = got
+                    runCatching { block(got) }
+                }
+                done()
+            }, { main.post(it) })
+        }
+    }
+
+    /** 换 Core / 断开时放手，下次重新连。 */
+    fun release() {
+        main.post {
+            future?.let { MediaController.releaseFuture(it) }
+            future = null
+            controller = null
+        }
+    }
+}
+
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class MusicService : MediaSessionService() {
     companion object {
         const val SCHEME = "glintmusic"
-        const val ACT_TOGGLE = "app.glintcore.music.TOGGLE"
-        const val ACT_NEXT = "app.glintcore.music.NEXT"
-        const val ACT_PREV = "app.glintcore.music.PREV"
         private const val QUEUE = "music_queue"
         private const val PLAYS = "music_plays"
-        const val TELL = "music_tell"
+        private const val NEXT_SEEN = "music_next_seen"
         private val playsLock = Any()
+
+        /** 每次换 Core / 断开加一；服务创建时记下一份，不一致就不再写盘（免得把旧队列写回来）。 */
+        private val wipeGen = AtomicInteger()
+        @Volatile private var instance: MusicService? = null
+
+        /** 这个 Core 的短标记（地址＋令牌的哈希），播放记录按它归属。 */
+        fun coreKey(url: String, token: String?): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$url\n${token.orEmpty()}".toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+
+        /** 换 Core / 断开：让播放服务停下并清空（可从任意线程调）。 */
+        fun stopFor(ctx: Context) {
+            val app = ctx.applicationContext
+            wipeGen.incrementAndGet()
+            Handler(Looper.getMainLooper()).post {
+                MusicRemote.release()
+                instance?.wipe()
+                MusicWidget.clear(app)
+                app.stopService(Intent(app, MusicService::class.java))
+            }
+        }
 
         fun uriFor(trackId: String): Uri = Uri.Builder().scheme(SCHEME).authority("t").appendPath(trackId).build()
 
@@ -148,6 +236,8 @@ class MusicService : MediaSessionService() {
     private val main = Handler(Looper.getMainLooper())
     private val urls = HashMap<String, Pair<String, Long>>()
     private var fails = 0
+    private var gen = wipeGen.get()
+    @Volatile private var polling = false
 
     // 放过的歌：记下这首实际放了多久，换歌时记一笔（放完 / 跳过），攒着传给 Core
     private var curItem: MediaItem? = null
@@ -165,9 +255,12 @@ class MusicService : MediaSessionService() {
     private fun recordPlay(item: MediaItem?, outcome: String) {
         item ?: return
         if (curPlayedMs < 3_000) return // 点错、一划而过的不算
+        if (gen != wipeGen.get()) return // 刚换过 Core，旧的不记
+        val t = MusicTrack.from(item)
         val o = JSONObject().put("pid", java.util.UUID.randomUUID().toString()).put("at", System.currentTimeMillis())
-            .put("track", MusicTrack.from(item).json()).put("playedMs", curPlayedMs).put("outcome", outcome)
-            .put("listId", savedQueue(this)?.optString("listId").orEmpty())
+            .put("track", t.json().apply { remove("listId") }).put("playedMs", curPlayedMs).put("outcome", outcome)
+            .put("listId", t.listId)
+            .put("core", coreKey(CardSync.coreUrl(this), CardSync.token(this)))
         synchronized(playsLock) {
             val arr = runCatching { JSONArray(Store.prefs(this).getString(PLAYS, "[]")) }.getOrDefault(JSONArray())
             arr.put(o)
@@ -177,22 +270,39 @@ class MusicService : MediaSessionService() {
         flushPlays()
     }
 
-    /** Sends what was played to Core; keeps it if Core is not reachable, and tries again later. */
+    /** Sends what was played to Core (100 a time, up to 3 times); keeps it if Core is not reachable, and tries again later. */
     private fun flushPlays() {
         val app = applicationContext
+        // 地址和令牌只取一次：发的内容、发去哪、用谁的令牌必须是同一个 Core
+        val url = CardSync.coreUrl(app)
+        val token = CardSync.token(app) ?: return
+        val key = coreKey(url, token)
         Thread {
-            val arr = synchronized(playsLock) { runCatching { JSONArray(Store.prefs(app).getString(PLAYS, "[]")) }.getOrNull() }
-            if (arr == null || arr.length() == 0) return@Thread
-            val tell = Store.prefs(app).getBoolean(TELL, false)
-            val body = JSONObject().put("items", arr).put("tell", tell).toString()
-            val r = runCatching { Net.request(CardSync.coreUrl(app) + "/api/music/plays", "POST", CardSync.token(app), body) }.getOrNull()
-            if (r == null || r.code !in 200..299) return@Thread
-            val sent = (0 until arr.length()).map { arr.getJSONObject(it).optString("pid") }.toSet()
-            synchronized(playsLock) {
-                val now = runCatching { JSONArray(Store.prefs(app).getString(PLAYS, "[]")) }.getOrDefault(JSONArray())
-                val left = JSONArray()
-                for (i in 0 until now.length()) now.getJSONObject(i).let { if (it.optString("pid") !in sent) left.put(it) }
-                Store.prefs(app).edit().putString(PLAYS, left.toString()).apply()
+            for (round in 0 until 3) {
+                val batch = synchronized(playsLock) {
+                    val arr = runCatching { JSONArray(Store.prefs(app).getString(PLAYS, "[]")) }.getOrDefault(JSONArray())
+                    (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optString("core") == key }.take(100)
+                }
+                if (batch.isEmpty()) return@Thread
+                val body = JSONObject().put("items", JSONArray(batch)).toString()
+                val r = runCatching { Net.request("$url/api/music/plays", "POST", token, body) }.getOrNull()
+                if (r == null || r.code !in 200..299) return@Thread
+                val sent = batch.map { it.optString("pid") }.toSet()
+                // 新服务器回 ids（它收下或早就有的）；老服务器没有就当整批收了
+                val acked = runCatching { JSONObject(r.text).optJSONArray("ids") }.getOrNull()
+                    ?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: sent
+                val sameCore = coreKey(CardSync.coreUrl(app), CardSync.token(app)) == key
+                synchronized(playsLock) {
+                    val now = runCatching { JSONArray(Store.prefs(app).getString(PLAYS, "[]")) }.getOrDefault(JSONArray())
+                    val left = JSONArray()
+                    for (i in 0 until now.length()) now.getJSONObject(i).let {
+                        val foreign = it.optString("core") != key
+                        // 别的 Core 的记录不再发；只在当前仍是这个 Core 时才清掉，免得误删刚换上的新 Core 的
+                        if (!(it.optString("pid") in acked && !foreign) && !(foreign && sameCore)) left.put(it)
+                    }
+                    Store.prefs(app).edit().putString(PLAYS, left.toString()).apply()
+                }
+                if (sent.none { it in acked }) return@Thread // 没收下任何一条，别原样再发
             }
         }.start()
     }
@@ -217,36 +327,56 @@ class MusicService : MediaSessionService() {
     }
 
     private fun pollNext() {
+        if (polling) return
+        polling = true
         val app = applicationContext
         Thread {
             val r = runCatching { MusicApi.get(app, "/api/music/next") }.getOrNull()
-            if (r == null || !r.ok) return@Thread
-            val arr = runCatching { JSONObject(r.text).optJSONArray("items") }.getOrNull() ?: return@Thread
-            if (arr.length() == 0) return@Thread
+            val arr = if (r != null && r.ok) runCatching { JSONObject(r.text).optJSONArray("items") }.getOrNull() else null
+            if (arr == null || arr.length() == 0) {
+                polling = false
+                return@Thread
+            }
             val items = (0 until arr.length()).map { arr.getJSONObject(it) }
             main.post { insertNext(items) }
         }.start()
     }
 
+    private fun seenNext(): List<String> =
+        runCatching { JSONArray(Store.prefs(this).getString(NEXT_SEEN, "[]")) }.getOrDefault(JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } }
+
     /** Puts the songs right after the current one (also in shuffle), quietly, then tells Core they arrived. */
     private fun insertNext(items: List<JSONObject>) {
-        if (player.mediaItemCount == 0) return // 先不取走，等开始放歌再插
+        if (player.mediaItemCount == 0 || gen != wipeGen.get()) { // 先不取走，等开始放歌再插
+            polling = false
+            return
+        }
         val ids = JSONArray()
         val inserted = ArrayList<Int>()
+        val seen = seenNext().toMutableList()
         var at = player.currentMediaItemIndex + 1
         for (o in items) {
-            val t = MusicTrack.from(o.getJSONObject("track")).copy(from = o.optString("from"), note = o.optString("note"))
+            val id = o.getString("id")
+            ids.put(id) // 已经插过的（上次确认丢了）也要再确认，但不再插第二遍
+            if (id in seen) continue
+            val t = MusicTrack.from(o.getJSONObject("track")).copy(from = o.optString("from"), note = o.optString("note"), listId = "")
             player.addMediaItem(at, t.mediaItem())
             inserted += at
             at++
-            ids.put(o.getString("id"))
+            seen += id
         }
-        if (player.shuffleModeEnabled) playNextInShuffle(inserted)
+        if (inserted.isNotEmpty() && player.shuffleModeEnabled) playNextInShuffle(inserted)
         saveQueue()
-        Store.log(this, "音乐：插了 ${inserted.size} 首到下一首")
+        // 先把「已收」记到盘上，再确认；确认丢了下次重发也不会重复插
+        if (gen == wipeGen.get())
+            Store.prefs(this).edit().putString(NEXT_SEEN, JSONArray(seen.takeLast(200)).toString()).apply()
+        if (inserted.isNotEmpty()) Store.log(this, "音乐：插了 ${inserted.size} 首到下一首")
         val app = applicationContext
         val body = JSONObject().put("ids", ids).toString()
-        Thread { runCatching { Net.request(CardSync.coreUrl(app) + "/api/music/next/ack", "POST", CardSync.token(app), body) } }.start()
+        Thread {
+            runCatching { Net.request(CardSync.coreUrl(app) + "/api/music/next/ack", "POST", CardSync.token(app), body) }
+            polling = false
+        }.start()
     }
 
     /** In shuffle mode new songs would land somewhere random; move them to right after the current one. */
@@ -291,6 +421,7 @@ class MusicService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        instance = this
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android) GlintCore")
             .setAllowCrossProtocolRedirects(false)
@@ -331,6 +462,15 @@ class MusicService : MediaSessionService() {
                 MusicWidget.loadCover(this@MusicService, mediaItem?.let { MusicTrack.from(it).cover })
             }
 
+            // 小组件的播放/暂停图标看「想不想放」，所以这两个变化也要刷新
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                MusicWidget.render(this@MusicService, now())
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                MusicWidget.render(this@MusicService, now())
+            }
+
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 MusicWidget.render(this@MusicService, now())
             }
@@ -342,9 +482,8 @@ class MusicService : MediaSessionService() {
                 // 跳过放不了的歌，连着三首都不行就停下，别一直空转
                 fails++
                 if (fails < 3 && player.hasNextMediaItem()) {
-                    player.seekToNextMediaItem()
+                    player.seekToNextMediaItem() // playWhenReady 不变：想放才会接着放
                     player.prepare()
-                    player.play()
                 }
             }
         })
@@ -360,54 +499,49 @@ class MusicService : MediaSessionService() {
             })
             .setSessionActivity(openMusicPage(this, 7))
             .build()
+        session?.let { addSession(it) } // 不管谁先连上来，都让 Media3 认这个会话（通知、前台服务靠它）
+        restoreQueue() // 冷启动后先把上次的队列放回去（不 prepare，真要放时才取地址）
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACT_TOGGLE -> {
-                restoreIfEmpty()
-                if (player.isPlaying) player.pause() else {
-                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
-                    player.play()
-                }
-            }
-            ACT_NEXT -> {
-                restoreIfEmpty()
-                if (player.hasNextMediaItem()) player.seekToNextMediaItem()
-            }
-            ACT_PREV -> {
-                restoreIfEmpty()
-                player.seekToPrevious()
-            }
-        }
-        return super.onStartCommand(intent, flags, startId)
-    }
-
-    /** After a restart the player is empty; the widget buttons pick up where the saved queue left off. */
-    private fun restoreIfEmpty() {
+    /** 服务刚起来时播放器是空的；把存下的队列放回去，让后来连上的控制器（含桌面小组件）能直接接着放。 */
+    private fun restoreQueue() {
         if (player.mediaItemCount > 0) return
         val q = savedQueue(this) ?: return
         val arr = q.optJSONArray("items") ?: return
-        val items = (0 until arr.length()).map { MusicTrack.from(arr.getJSONObject(it)).mediaItem() }
+        val lid = q.optString("listId")
+        val items = (0 until arr.length()).map {
+            MusicTrack.from(arr.getJSONObject(it)).let { t -> if (t.listId.isEmpty() && t.from.isEmpty()) t.copy(listId = lid) else t }.mediaItem()
+        }
         if (items.isEmpty()) return
         player.setMediaItems(items, q.optInt("index").coerceIn(0, items.size - 1), q.optLong("positionMs"))
         player.repeatMode = q.optInt("repeat", Player.REPEAT_MODE_ALL)
         player.shuffleModeEnabled = q.optBoolean("shuffle")
-        player.prepare()
+    }
+
+    /** 换 Core / 断开时：停掉、清空，之后也不把旧队列写回去。 */
+    private fun wipe() {
+        curItem = null
+        curPlayedMs = 0L
+        playingSince = 0L
+        player.stop()
+        player.clearMediaItems()
+        synchronized(urls) { urls.clear() }
+        gen = wipeGen.get()
+        stopSelf()
     }
 
     private fun saveQueue() {
-        if (player.mediaItemCount == 0) return
+        if (player.mediaItemCount == 0 || gen != wipeGen.get()) return
         val arr = JSONArray()
         for (i in 0 until minOf(player.mediaItemCount, 1000)) arr.put(MusicTrack.from(player.getMediaItemAt(i)).json())
-        val old = savedQueue(this)
+        val lid = player.currentMediaItem?.let { MusicTrack.from(it).listId }.orEmpty().ifEmpty { savedQueue(this)?.optString("listId").orEmpty() }
         Store.prefs(this).edit().putString(
             QUEUE,
             JSONObject().put("items", arr).put("index", player.currentMediaItemIndex).put("positionMs", player.currentPosition)
                 .put("repeat", player.repeatMode).put("shuffle", player.shuffleModeEnabled)
-                .put("listId", old?.optString("listId").orEmpty()).toString(),
+                .put("listId", lid).toString(),
         ).apply()
     }
 
@@ -415,7 +549,8 @@ class MusicService : MediaSessionService() {
         val item = player.currentMediaItem ?: return null
         val t = MusicTrack.from(item)
         val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: t.durationMs
-        return MusicWidget.Now(t.title, t.artist, player.currentPosition, dur, player.isPlaying)
+        return MusicWidget.Now(t.title, t.artist, player.currentPosition, dur, player.isPlaying,
+            wantPlay = player.playWhenReady && (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING))
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -432,6 +567,7 @@ class MusicService : MediaSessionService() {
         session = null
         player.release()
         running = false
+        if (instance === this) instance = null
         MusicWidget.render(this, null)
         super.onDestroy()
     }
@@ -447,9 +583,31 @@ fun openMusicPage(ctx: Context, code: Int): PendingIntent = PendingIntent.getAct
 /** A small "now playing" widget: cover, title, a clock that runs by itself, a progress bar, three buttons. */
 class MusicWidget : AppWidgetProvider() {
     data class Now(val title: String, val artist: String, val positionMs: Long, val durationMs: Long, val playing: Boolean,
-                   val at: Long = SystemClock.elapsedRealtime()) {
+                   val at: Long = SystemClock.elapsedRealtime(),
+                   /** 想放（含缓冲中）：图标按这个显示暂停；时钟仍按 [playing] 走。 */
+                   val wantPlay: Boolean = playing) {
         /** Where playback is now, counting the time since this was taken. */
         fun position(): Long = if (playing) positionMs + (SystemClock.elapsedRealtime() - at) else positionMs
+    }
+
+    /** 按钮发的是广播：App 没在前台也能收到，再用 MediaController 去操作播放服务。 */
+    override fun onReceive(context: Context, intent: Intent) {
+        val act = intent.action
+        if (act != ACT_TOGGLE && act != ACT_NEXT && act != ACT_PREV) {
+            super.onReceive(context, intent)
+            return
+        }
+        val pending = goAsync()
+        val finished = AtomicBoolean(false)
+        val finish = { if (finished.compareAndSet(false, true)) pending.finish() }
+        Handler(Looper.getMainLooper()).postDelayed(finish, 8_000) // 连不上就别一直占着广播
+        MusicRemote.run(context, { p ->
+            when (act) {
+                ACT_TOGGLE -> p.glintToggle()
+                ACT_NEXT -> if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+                ACT_PREV -> p.seekToPrevious()
+            }
+        }, finish)
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -457,6 +615,10 @@ class MusicWidget : AppWidgetProvider() {
     }
 
     companion object {
+        const val ACT_TOGGLE = "app.glintcore.music.TOGGLE"
+        const val ACT_NEXT = "app.glintcore.music.NEXT"
+        const val ACT_PREV = "app.glintcore.music.PREV"
+
         @Volatile private var cover: Bitmap? = null
         @Volatile private var coverUrl: String? = null
         @Volatile private var last: Now? = null
@@ -469,8 +631,16 @@ class MusicWidget : AppWidgetProvider() {
             return "%d:%02d".format(s / 60, s % 60)
         }
 
-        private fun service(ctx: Context, action: String, code: Int): PendingIntent =
-            PendingIntent.getService(ctx, code, Intent(ctx, MusicService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
+        private fun button(ctx: Context, action: String, code: Int): PendingIntent =
+            PendingIntent.getBroadcast(ctx, code, Intent(ctx, MusicWidget::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
+
+        /** 换 Core / 断开：忘掉上一首，回到空白样子。 */
+        fun clear(ctx: Context) {
+            last = null
+            cover = null
+            coverUrl = null
+            render(ctx, null)
+        }
 
         fun render(ctx: Context, now: Now?) {
             val ids = ids(ctx)
@@ -498,16 +668,16 @@ class MusicWidget : AppWidgetProvider() {
                 rv.setViewVisibility(R.id.m_progress_row, View.VISIBLE)
                 val c = cover
                 if (c != null) rv.setImageViewBitmap(R.id.m_cover, c) else rv.setImageViewResource(R.id.m_cover, R.drawable.music_cover_empty)
-                rv.setImageViewResource(R.id.m_play, if (shown.playing) R.drawable.music_ic_pause else R.drawable.music_ic_play)
+                rv.setImageViewResource(R.id.m_play, if (shown.wantPlay) R.drawable.music_ic_pause else R.drawable.music_ic_play)
                 // 时间自己走：只在开始、暂停、跳转时设一次，不用一直刷新
                 val pos = shown.position()
                 rv.setChronometer(R.id.m_time, SystemClock.elapsedRealtime() - pos, null, shown.playing)
                 rv.setTextViewText(R.id.m_total, fmt(shown.durationMs))
                 val max = (shown.durationMs / 1000).toInt().coerceAtLeast(1)
                 rv.setProgressBar(R.id.m_bar, max, (pos / 1000).toInt().coerceIn(0, max), false)
-                rv.setOnClickPendingIntent(R.id.m_play, service(ctx, MusicService.ACT_TOGGLE, 1))
-                rv.setOnClickPendingIntent(R.id.m_next, service(ctx, MusicService.ACT_NEXT, 2))
-                rv.setOnClickPendingIntent(R.id.m_prev, service(ctx, MusicService.ACT_PREV, 3))
+                rv.setOnClickPendingIntent(R.id.m_play, button(ctx, ACT_TOGGLE, 1))
+                rv.setOnClickPendingIntent(R.id.m_next, button(ctx, ACT_NEXT, 2))
+                rv.setOnClickPendingIntent(R.id.m_prev, button(ctx, ACT_PREV, 3))
             }
             rv.setOnClickPendingIntent(R.id.m_root, openMusicPage(ctx, 8))
             AppWidgetManager.getInstance(ctx).updateAppWidget(ids, rv)

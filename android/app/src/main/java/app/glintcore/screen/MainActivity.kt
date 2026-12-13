@@ -203,6 +203,14 @@ class MainActivity : Activity() {
     private var pendingOpen: String? = null
     private val musicChanged: () -> Unit = { pushMusicState() }
 
+    /** 换 Core / 断开后丢掉旧的控制器，下次用时重新连。 */
+    private fun dropMusic() {
+        musicFuture?.let { MediaController.releaseFuture(it) }
+        musicFuture = null
+        musicController = null
+        pushMusicState()
+    }
+
     private fun musicPush(o: JSONObject) {
         if (ready && !isFinishing && !isDestroyed)
             web.evaluateJavascript("window.glintMusicUpdate?.(" + JSONObject.quote(o.toString()) + ")", null)
@@ -254,6 +262,23 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** Reads (GET) or partly updates (POST) the music switches on Core, then pushes the full answer to the page. */
+    private fun musicPrefs(method: String, body: String?) {
+        val app = applicationContext
+        Thread {
+            val r = runCatching { MusicApi.send(app, method, "/api/music/prefs", body) }.getOrNull()
+            val prefs = if (r?.ok == true) runCatching { JSONObject(r.text) }.getOrNull() else null
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val o = JSONObject().put("kind", "prefs")
+                if (prefs != null) o.put("prefs", prefs) else o.put("error", r?.let { Net.errorOf(it) } ?: Lang.s(this, R.string.m_music_offline))
+                musicPush(o)
+                // 改没成：再读一次，让开关回到服务器真实的样子
+                if (prefs == null && method == "POST") musicPrefs("GET", null)
+            }
+        }.start()
+    }
+
     private fun music(type: String, a: JSONObject) {
         when (type) {
             "musicHello" -> {
@@ -287,24 +312,30 @@ class MainActivity : Activity() {
                 withMusic { c ->
                     c.shuffleModeEnabled = shuffle
                     c.repeatMode = Player.REPEAT_MODE_ALL
-                    c.setMediaItems(tracks.map { it.mediaItem() }, start, 0L)
+                    c.setMediaItems(tracks.map { it.copy(listId = id).mediaItem() }, start, 0L)
                     c.prepare()
                     c.play()
                 }
             }
-            "musicToggle" -> withMusic { c ->
-                if (c.mediaItemCount == 0) startService(Intent(this, MusicService::class.java).setAction(MusicService.ACT_TOGGLE))
-                else if (c.isPlaying) c.pause()
-                else {
-                    if (c.playbackState == Player.STATE_IDLE) c.prepare()
-                    c.play()
-                }
-            }
+            "musicToggle" -> withMusic { it.glintToggle() } // 服务启动时已恢复队列，空的就是没有可放的
             "musicNext" -> withMusic { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
             "musicPrev" -> withMusic { it.seekToPrevious() }
             "musicSeek" -> withMusic { it.seekTo(a.optLong("ms").coerceAtLeast(0)) }
             "musicRepeat" -> withMusic { it.repeatMode = a.optInt("value").coerceIn(0, 2) }
             "musicShuffle" -> withMusic { it.shuffleModeEnabled = a.optBoolean("value") }
+            // 开关在 Core 上，由 Core 执行；手机只负责读、改、清空，结果推回页面
+            "musicPrefsGet" -> musicPrefs("GET", null)
+            "musicPrefsSet" -> musicPrefs("POST", a.optJSONObject("prefs")?.toString() ?: return)
+            "musicPlaysClear" -> {
+                val app = applicationContext
+                Thread {
+                    val r = runCatching { MusicApi.send(app, "DELETE", "/api/music/plays") }.getOrNull()
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed)
+                            musicPush(JSONObject().put("kind", "prefs").apply { if (r?.ok == true) put("cleared", true) else put("error", r?.let { Net.errorOf(it) } ?: Lang.s(this@MainActivity, R.string.m_music_offline)) })
+                    }
+                }.start()
+            }
             "musicLyric" -> {
                 val id = a.optString("id")
                 musicFetch("/api/music/lyric/" + MusicApi.enc(id)) { r ->
@@ -356,6 +387,7 @@ class MainActivity : Activity() {
             lastError = error
             if (error == null) {
                 CardSync.armPeriodic(applicationContext)
+                dropMusic()
                 message(Lang.s(this, R.string.m_paired))
                 sync("刚配对", quiet = true)
             } else message(Lang.s(this, R.string.m_pair_failed, error))
@@ -371,6 +403,7 @@ class MainActivity : Activity() {
             return
         }
         lastError = null
+        dropMusic()
         CardSync.redrawAll(this, "断开") { publish() }
         publish()
         message(Lang.s(this, R.string.m_unpaired))
@@ -457,7 +490,6 @@ class MainActivity : Activity() {
             "chimeOnPush" -> "chime_on"
             "notifyBar" -> "notify_on"
             "quietHours" -> "chime_night_quiet"
-            "musicTell" -> MusicService.TELL
             else -> return
         }
         preferences.edit().putBoolean(key, value).apply()
@@ -607,7 +639,6 @@ class MainActivity : Activity() {
             .put("scaleX", preferences.getFloat("cal_kx", 1f).toDouble()).put("scaleY", preferences.getFloat("cal_ky", 1f).toDouble())
             .put("diagnostics", diagnostics).put("lang", Lang.code(this)).put("langChoice", Lang.choice(this))
             .put("music", paired && preferences.getBoolean("music_on", false))
-            .put("musicTell", preferences.getBoolean(MusicService.TELL, false))
     }
 
     private fun copyDiagnostics() {

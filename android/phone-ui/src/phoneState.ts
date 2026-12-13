@@ -15,7 +15,6 @@ export interface PhoneState {
   chimeOnPush: boolean;
   notifyBar: boolean;
   quietHours: boolean;
-  musicTell?: boolean;
   exactAlarms: boolean;
   scaleX: number;
   scaleY: number;
@@ -28,13 +27,21 @@ export interface PhoneState {
   music?: boolean;
 }
 
+export interface MusicPrefs {
+  recordPlays: boolean;
+  agentSeesPlays: boolean;
+  tell: boolean;
+  agentCanQueue: boolean;
+  agentCanEditLists: boolean;
+}
+
 export type PhoneAction =
   | { type: 'ready' | 'sync' | 'unpair' | 'redraw' | 'clearCache' | 'copyDiagnostics' | 'exactAlarms' }
   | { type: 'pair'; url: string; code: string }
   | { type: 'widget'; id: string; manager?: ManagerMode; cardId?: string }
   | { type: 'card'; id: string; discarded: boolean }
   | { type: 'rule'; id: string; enabled: boolean }
-  | { type: 'setting'; name: 'chimeOnPush' | 'notifyBar' | 'quietHours' | 'musicTell'; value: boolean }
+  | { type: 'setting'; name: 'chimeOnPush' | 'notifyBar' | 'quietHours'; value: boolean }
   | { type: 'agentName'; value: string }
   | { type: 'lang'; value: string }
   | { type: 'calibrate'; x: number; y: number }
@@ -43,7 +50,9 @@ export type PhoneAction =
   | { type: 'musicPlay'; listId: string; index?: number; shuffle?: boolean }
   | { type: 'musicSeek'; ms: number }
   | { type: 'musicRepeat'; value: number }
-  | { type: 'musicShuffle'; value: boolean };
+  | { type: 'musicShuffle'; value: boolean }
+  | { type: 'musicPrefsGet' | 'musicPlaysClear' }
+  | { type: 'musicPrefsSet'; prefs: Partial<MusicPrefs> };
 
 declare global {
   interface Window {

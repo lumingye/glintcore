@@ -111,3 +111,14 @@ html:is([lang='ja'], [lang='ko'], [lang='zh-TW']) {
   --font-sans: system-ui, sans-serif, 'Noto Sans SC Variable';
   --font-serif: serif, 'Noto Serif SC Variable';
 }
+
+/* Language bar: one scrollable row, sliding highlight pill */
+.gc-langbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.gc-langbar::-webkit-scrollbar { display: none; }
+.gc-langbar-track { position: relative; display: flex; width: max-content; min-width: 100%; gap: 2px; }
+.gc-langbar-pill {
+  position: absolute; left: 0; top: 0; bottom: 0; border-radius: 9999px; pointer-events: none;
+  transition: transform 220ms cubic-bezier(0.4, 0, 0.2, 1), width 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.gc-langbar-chip { position: relative; z-index: 1; flex: none; padding: 0 12px; border-radius: 9999px; white-space: nowrap; background: transparent; }
+@media (prefers-reduced-motion: reduce) { .gc-langbar-pill { transition: none; } }

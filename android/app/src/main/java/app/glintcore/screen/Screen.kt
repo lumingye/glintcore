@@ -127,7 +127,10 @@ object Screen {
         val firstAt = SystemClock.uptimeMillis()
         var early = false
         val onState: (StateFrame) -> Unit = { sf ->
-            if (!early && stillCurrent()) {
+            // 画的这一面要是已经不是用户最后点到的那一面（点击排在重画前面、画面在重画开始后才换），就别拿它盖掉用户的选择；
+            // 最后那次完整 push 会按 state_$id 摆
+            val saved = p.getString("state_$id", null)
+            if (!early && stillCurrent() && (saved == null || saved == sf.name || !p.getBoolean("pushed_$id", false))) {
                 early = true
                 // 先把正在看的这一面换上。version = -1：这份不完整，下次不能当缓存用。
                 val partial = Meta(size.w, size.h, density, -1, "detached-partial", System.currentTimeMillis(), 0, listOf(sf))
@@ -176,13 +179,17 @@ object Screen {
     private fun pushCurrent(ctx: Context, mgr: AppWidgetManager, id: Int, meta: Meta, dir: File, wanted: String?): Boolean {
         val p = Store.prefs(ctx)
         val st = meta.state(wanted ?: p.getString("state_$id", null)) ?: meta.states.firstOrNull() ?: return false
-        val bmp = BitmapFactory.decodeFile(File(dir, "${Renderer.safe(st.name)}.png").path) ?: return false
+        // 可变：没有动画层时要把动画第一帧画回这张底图里（见 paintFirstFrame），省得再复制一张整图
+        val opts = BitmapFactory.Options().apply { inMutable = true }
+        val bmp = BitmapFactory.decodeFile(File(dir, "${Renderer.safe(st.name)}.png").path, opts) ?: return false
 
         val rv = RemoteViews(ctx.packageName, R.layout.widget)
         rv.setImageViewBitmap(R.id.frame, bmp)
         rv.setViewVisibility(R.id.status, View.GONE)
+        val layered = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && placeAnim(ctx, rv, dir, meta, st, bmp)
+        // 渲染时动画那一块在底图里是挖空的。动画层放不上去（Android 12 以下，或帧太大）就把第一帧补回底图，别让它空着
+        if (!layered && st.anim != null && paintFirstFrame(dir, meta, st, bmp)) rv.setImageViewBitmap(R.id.frame, bmp)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            placeAnim(ctx, rv, dir, meta, st, bmp)
             placeHotspots(ctx, rv, id, st.hotspots)
             // 空白处垫一个什么都不做的点击：有的桌面（用户的）点到没设点击的地方会直接打开 app
             rv.setOnClickPendingIntent(R.id.root, tapIntent(ctx, id, IDX_NOOP))
@@ -204,12 +211,37 @@ object Screen {
      * 动画帧塞进 ViewFlipper。小组件一次能带的图片内存有上限（约 屏幕像素×4×1.5），
      * 放不下全部帧就隔帧取，间隔相应拉长，一圈的时长不变。
      */
+    /** 把动画第一帧（<状态>.f0.png）画到底图的动画区域上。读不到就什么都不改，返回 false。 */
+    private fun paintFirstFrame(dir: File, meta: Meta, st: StateFrame, base: android.graphics.Bitmap): Boolean {
+        val a = st.anim ?: return false
+        if (meta.w <= 0 || meta.h <= 0 || a.w <= 0f || a.h <= 0f || !base.isMutable) return false
+        val f = try {
+            BitmapFactory.decodeFile(File(dir, "${Renderer.safe(st.name)}.f0.png").path)
+        } catch (_: Throwable) {
+            null
+        } ?: return false
+        return try {
+            val k = base.width.toFloat() / meta.w
+            val dst = android.graphics.RectF(a.x * k, a.y * k, (a.x + a.w) * k, (a.y + a.h) * k)
+            android.graphics.Canvas(base).drawBitmap(f, null, dst, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            f.recycle()
+        }
+    }
+
+    /** 返回 true＝动画层已放上去；false＝没放（底图的挖空处要自己补）。 */
     @TargetApi(Build.VERSION_CODES.S)
-    private fun placeAnim(ctx: Context, rv: RemoteViews, dir: File, meta: Meta, st: StateFrame, base: android.graphics.Bitmap) {
+    private fun placeAnim(ctx: Context, rv: RemoteViews, dir: File, meta: Meta, st: StateFrame, base: android.graphics.Bitmap): Boolean {
         val a = st.anim
         // 桌面会把新的界面套在旧的上面，只加不清的话，上一张卡的动画帧会混进来
         rv.removeAllViews(R.id.anim)
-        fun off() = rv.setViewVisibility(R.id.anim_x1, View.GONE)
+        fun off(): Boolean {
+            rv.setViewVisibility(R.id.anim_x1, View.GONE)
+            return false
+        }
         if (a == null || meta.w <= 0 || meta.h <= 0 || a.w <= 0f || a.h <= 0f) return off()
         val dm = ctx.resources.displayMetrics
         // 桌面收小组件图片的上限约是「整屏 × 4 字节 × 1.5」。12-13：贴着上限塞，大卡换帧时桌面会卡几秒、
@@ -260,6 +292,7 @@ object Screen {
         rv.setViewVisibility(R.id.anim_x1, View.VISIBLE)
         rv.setInt(R.id.anim, "setFlipInterval", (a.ms * step / a.frames).toInt().coerceAtLeast(40))
         if (step > 1 || scale < 0.999) Store.log(ctx, "动画 ${a.frames} 帧：隔 $step 帧取，共 $n 帧，缩到 ${(scale * 100).roundToInt()}%")
+        return true
     }
 
     @TargetApi(Build.VERSION_CODES.S)

@@ -102,7 +102,10 @@ npm start
 | POST | `/api/music/next` | 塞一首「下一首」`{track, note?}`：手机放歌时每 30 秒来取，插到正在放的这首后面，放到时显示「{助手名} 点的」和那句话 |
 | GET | `/api/music/next` | 塞过的歌、到没到手机上（手机的钥匙取到的是还没送到的） |
 | DELETE | `/api/music/next/<id>` | 手机还没取走前撤回 |
-| GET | `/api/music/plays?limit=` | 用户在 Glint 里放过的歌：放完 / 跳过 / 停下、听了多久、是不是 AI 塞的 |
+| GET | `/api/music/plays?limit=` | 用户在 Glint 里放过的歌：放完 / 跳过 / 停下、听了多久、是不是 AI 塞的（用户关了「AI 能看播放历史」时返回 403） |
+| DELETE | `/api/music/plays` | 清空播放历史（只有手机的钥匙可以） |
+| GET | `/api/music/prefs` | 用户给音乐设的开关（手机的钥匙和带 `content.write` 的钥匙都能读，AI 好知道自己被允许做什么） |
+| POST | `/api/music/prefs` | 改开关，只传要改的 `{tell: true}`，值必须是 true / false；只有手机的钥匙可以 |
 
 **AI 怎么用**（`$CORE` 是 Core 地址，`$KEY` 是带 `content.write` 的钥匙）：
 
@@ -119,8 +122,20 @@ curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
 curl -s -H "Authorization: Bearer $KEY" "$CORE/api/music/plays?limit=20"
 ```
 
-**播放历史**：手机每放完或切走一首就记一笔（不到 3 秒的不算，断网先存手机里），只存歌名、歌手、听了多久。AI 想看再看，不会推给它。app 设置里有「放歌时告诉{助手名}在听什么」（默认关），打开后每首还会在 AI 的信箱（`/api/agent/inbox`，`kind: music`）留一条。
+**用户的开关**：音乐是用户自己的，AI 能拿它做什么由用户定，**由 Core 执行**，不是靠 AI 自觉。开关在 app 音乐页右上角的齿轮里，`GET /api/music/prefs` 能读到：
 
-**手机这边**：服务器没开音乐时，app 里不出现「音乐」页和这个设置；「Glint 音乐」小组件放上去只会显示「还没在放歌」。手机只认「一首歌的 id」和 Core 给的播放地址，凭证从不到手机上；封面经 app 自己转一手，只放行网易云的图片域名（`MainActivity.kt` 里 `music.126.net` 那一行，换来源时改它）。
+| 开关 | 默认 | 关掉以后 |
+|---|---|---|
+| `recordPlays` | 开 | 手机报上来的播放记录照样回执（手机会清掉），但服务器不存 |
+| `agentSeesPlays` | 开 | AI 读 `GET /api/music/plays` 得到 403 |
+| `tell` | 关 | 开着才在 AI 的信箱留「在听什么」；手机报播放时带的 `tell` 字段已不再起作用 |
+| `agentCanQueue` | 开 | AI 的 `POST /api/music/next` 得到 403（手机取歌不受影响） |
+| `agentCanEditLists` | 开 | AI 建、改、删歌单和撤销都得到 403 |
+
+被开关挡住时返回 `403 {error, reason: "user_off"}`。看到这个就是用户不想让你做这件事：别换个办法绕，也不用反复试，想做的话直接跟用户说。手机自己的钥匙不受这些开关限制。
+
+**播放历史**：手机每放完或切走一首就记一笔（不到 3 秒的不算，断网先存手机里），只存歌名、歌手、听了多久。AI 想看再看，不会推给它。「放完告诉{助手名}」（`tell`，默认关）打开后，每首还会在 AI 的信箱（`/api/agent/inbox`，`kind: music`）留一条。用户可以随时在齿轮里清空历史。
+
+**手机这边**：服务器没开音乐时，app 里不出现「音乐」页；「Glint 音乐」小组件放上去只会显示「还没在放歌」。手机只认「一首歌的 id」和 Core 给的播放地址，凭证从不到手机上；封面经 app 自己转一手，只放行网易云的图片域名（`MainActivity.kt` 里 `music.126.net` 那一行，换来源时改它）。
 
 参考了三个 MIT 项目，见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。

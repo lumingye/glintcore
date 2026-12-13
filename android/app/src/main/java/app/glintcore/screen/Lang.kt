@@ -59,7 +59,15 @@ object Lang {
     fun context(ctx: Context): Context {
         if (Build.VERSION.SDK_INT >= 33) return ctx // the system already applies the per-app locale
         val c = choice(ctx)
-        if (c == SYSTEM) return ctx
+        if (c == SYSTEM) {
+            // An activity keeps the locale it was attached with, so after switching back to "follow system" it would
+            // still show the old language. Put the system locales back (keeping the rest of its configuration).
+            val sys = android.content.res.Resources.getSystem().configuration.locales
+            if (ctx.resources.configuration.locales == sys) return ctx
+            val config = Configuration(ctx.resources.configuration)
+            config.setLocales(sys)
+            return ctx.createConfigurationContext(config)
+        }
         val l = locale(c)
         val config = Configuration(ctx.resources.configuration)
         config.setLocale(l)

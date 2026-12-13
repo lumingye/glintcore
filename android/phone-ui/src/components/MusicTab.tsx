@@ -8,8 +8,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronDown, ChevronLeft, ListMusic, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lucide-react';
-import type { PhoneAction } from '../phoneState';
+import { ChevronDown, ChevronLeft, ListMusic, Settings, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lucide-react';
+import type { MusicPrefs, PhoneAction } from '../phoneState';
 import type { T } from '../i18n';
 
 interface Track { id: string; title: string; artist: string; album: string; cover: string; durationMs: number; from?: string; note?: string }
@@ -105,6 +105,9 @@ export default function MusicTab({ t, c, agent, onAction, backRef }: {
   const [full, setFull] = useState(false);
   const [st, setSt] = useState<MusicState | null>(null);
   const [lyric, setLyric] = useState<{ id: string; lines: Line[] } | null>(null);
+  const [gear, setGear] = useState(false);
+  const [prefs, setPrefs] = useState<MusicPrefs | null>(null);
+  const [prefsNote, setPrefsNote] = useState<string | null>(null);
   const openId = useRef<string | null>(null);
   openId.current = open?.id ?? null;
 
@@ -120,6 +123,9 @@ export default function MusicTab({ t, c, agent, onAction, backRef }: {
         } else if (m.id === openId.current) setOpen((o) => (o ? { ...o, tracks: [], error: m.error } : o));
       } else if (m.kind === 'state') {
         setSt(m.track ? m : null);
+      } else if (m.kind === 'prefs') {
+        if (m.prefs) setPrefs(m.prefs);
+        setPrefsNote(m.error ? t('musicPrefsError') : m.cleared ? t('musicCleared') : null);
       } else if (m.kind === 'lyric') {
         setLyric({ id: m.id, lines: parseLrc(m.lrc || '', m.tlrc || '') });
       }
@@ -131,7 +137,8 @@ export default function MusicTab({ t, c, agent, onAction, backRef }: {
   }, []);
 
   backRef.current = () => {
-    if (full) setFull(false);
+    if (gear) setGear(false);
+    else if (full) setFull(false);
     else if (open) setOpen(null);
     else return false;
     return true;
@@ -141,6 +148,16 @@ export default function MusicTab({ t, c, agent, onAction, backRef }: {
   useEffect(() => {
     if (full && trackId && lyric?.id !== trackId) onAction({ type: 'musicLyric', id: trackId });
   }, [full, trackId]);
+
+  const openGear = () => {
+    setGear(true);
+    setPrefsNote(null);
+    onAction({ type: 'musicPrefsGet' });
+  };
+  const setPref = (k: keyof MusicPrefs, v: boolean) => {
+    setPrefs((p) => (p ? { ...p, [k]: v } : p)); // shown at once; Android pushes the server's answer back
+    onAction({ type: 'musicPrefsSet', prefs: { [k]: v } });
+  };
 
   const openList = (l: ListInfo) => {
     setOpen({ id: l.id, name: l.name, tracks: null });
@@ -154,6 +171,11 @@ export default function MusicTab({ t, c, agent, onAction, backRef }: {
       <AnimatePresence mode="wait" initial={false}>
         {!open ? (
           <motion.div key="lists" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} className="space-y-2.5">
+            <div className="flex justify-end -mb-1">
+              <button type="button" onClick={openGear} aria-label={t('musicSettings')} className="w-9 h-9 -mr-2 rounded-full flex items-center justify-center" style={{ color: c.textSecondary }}>
+                <Settings className="w-[18px] h-[18px]" strokeWidth={1.6} />
+              </button>
+            </div>
             {lists === null ? (
               <div className="py-10 text-center text-[13px]" style={{ color: c.textTertiary }}>{t('musicLoading')}</div>
             ) : lists.length === 0 ? (
@@ -251,6 +273,13 @@ export default function MusicTab({ t, c, agent, onAction, backRef }: {
       )}
 
       <AnimatePresence>
+        {gear && (
+          <MusicPrefsSheet key="prefs" t={t} c={c} agent={agent} prefs={prefs} note={prefsNote} onSet={setPref}
+            onClear={() => onAction({ type: 'musicPlaysClear' })} onClose={() => setGear(false)} />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {full && st?.track && (
           <FullPlayer key="full" t={t} c={c} agent={agent} st={st} pos={pos} onAction={onAction} onClose={() => setFull(false)}
             lines={lyric?.id === st.track.id ? lyric.lines : null} />
@@ -260,6 +289,81 @@ export default function MusicTab({ t, c, agent, onAction, backRef }: {
         document.body,
       )}
     </div>
+  );
+}
+
+const PREF_ROWS: [keyof MusicPrefs, 'musicPrefRecord' | 'musicPrefSees' | 'musicPrefTell' | 'musicPrefQueue' | 'musicPrefLists'][] = [
+  ['recordPlays', 'musicPrefRecord'],
+  ['agentSeesPlays', 'musicPrefSees'],
+  ['tell', 'musicPrefTell'],
+  ['agentCanQueue', 'musicPrefQueue'],
+  ['agentCanEditLists', 'musicPrefLists'],
+];
+
+/** What the AI may do with her music. The switches live on Core, which enforces them. */
+function MusicPrefsSheet({ t, c, agent, prefs, note, onSet, onClear, onClose }: {
+  t: T;
+  c: Palette;
+  agent: string;
+  prefs: MusicPrefs | null;
+  note: string | null;
+  onSet: (k: keyof MusicPrefs, v: boolean) => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-end"
+      style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onClose}>
+      <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+        role="dialog" aria-label={t('musicSettings')} onClick={(e) => e.stopPropagation()}
+        className="w-full rounded-t-3xl border px-5 pt-4"
+        style={{ backgroundColor: c.sheet, borderColor: c.hairline, color: c.textPrimary, paddingBottom: 'calc(20px + env(safe-area-inset-bottom))' }}>
+        <div className="flex items-center justify-between h-9">
+          <div className="text-[16px]" style={{ fontFamily: 'var(--font-serif)' }}>{t('musicSettings')}</div>
+          <button type="button" onClick={onClose} aria-label={t('musicBack')} className="w-9 h-9 -mr-2 rounded-full flex items-center justify-center" style={{ color: c.textSecondary }}>
+            <ChevronDown className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="text-[12px] leading-snug mt-1 mb-2" style={{ color: c.textTertiary }}>{t('musicPrefsHint', { agent })}</div>
+        <div className={prefs ? '' : 'opacity-40 pointer-events-none'}>
+          {PREF_ROWS.map(([k, label]) => {
+            const on = prefs ? prefs[k] : false;
+            return (
+              <div key={k} className="min-h-[48px] py-2 flex items-center justify-between gap-3 border-b" style={{ borderColor: c.hairline }}>
+                <span className="text-[14px]">{t(label, { agent })}</span>
+                <button type="button" role="switch" aria-checked={on} aria-label={t(label, { agent })} onClick={() => onSet(k, !on)}
+                  className="w-11 h-6 rounded-full p-0.5 transition-colors relative shrink-0 cursor-pointer"
+                  style={{ backgroundColor: on ? c.accentBg : c.subtle, border: `1px solid ${on ? c.accentBg : c.hairline}` }}>
+                  <motion.span initial={false} animate={{ x: on ? 20 : 0 }} transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
+                    className="block w-[18px] h-[18px] rounded-full" style={{ backgroundColor: on ? c.accentText : c.textTertiary }} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-4">
+          {!confirm ? (
+            <button type="button" onClick={() => setConfirm(true)} className="w-full h-10 rounded-full border text-[13px]" style={{ borderColor: c.hairline, color: c.err }}>
+              {t('musicClearPlays')}
+            </button>
+          ) : (
+            <div>
+              <div className="text-[12.5px] leading-snug mb-2" style={{ color: c.textSecondary }}>{t('musicClearConfirm')}</div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setConfirm(false)} className="flex-1 h-10 rounded-full border text-[13px]" style={{ borderColor: c.hairline, color: c.textPrimary }}>
+                  {t('musicCancel')}
+                </button>
+                <button type="button" onClick={() => { onClear(); setConfirm(false); }} className="flex-1 h-10 rounded-full text-[13px]" style={{ backgroundColor: c.err, color: c.canvas }}>
+                  {t('musicClearYes')}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+        {note && <div className="text-[12px] mt-3 text-center" style={{ color: c.textSecondary }}>{note}</div>}
+      </motion.div>
+    </motion.div>
   );
 }
 

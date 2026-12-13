@@ -116,16 +116,17 @@ def collect(date, out, lang, seen):
 
 
 def render(days):
-    """days: [(date, faces, full)]。每天一个 .day 外壳，卡按手机日期挑一天显示。"""
+    """days: [(date, faces, full)]。每天一个 .dd 外壳（不能叫 .day，会和「历史上的今天」那一面的类名撞），卡按手机日期挑一天显示。"""
     css, body, names, secs = [], [], [], []
     for date, faces, full in days:
         dk = f"d{date:%Y%m%d}"
         b = []
+        dnames = []  # 这一天自己有的面
         for k, tag, title, text, img in faces:
-            if img and k not in names:
-                names.append(k)
-            if k + "-t" not in names:
-                names.append(k + "-t")
+            if img:
+                dnames.append(k)
+            dnames.append(k + "-t")
+        names.append(dnames)
         first = {f[0]: (f[0] if f[4] else f[0] + "-t") for f in faces}
         order = [f[0] for f in faces]
         for i, (k, tag, title, text, img) in enumerate(faces):
@@ -153,7 +154,7 @@ def render(days):
                 + "".join(f"<p>{html.escape(x)}</p>" for x in full.get(k, text).split("\n\n") if x.strip())
                 + "</section>"
             )
-        body.append(f'<div class="day" data-d="{date}">' + "".join(b) + "</div>")
+        body.append(f'<div class="dd" data-d="{date}" data-s="{" ".join(dnames)}">' + "".join(b) + "</div>")
     css = list(dict.fromkeys(css))
     return css, body, names, secs
 
@@ -190,7 +191,7 @@ def main():
     page = f"""<!doctype html><html><head><meta charset="utf-8"><title>每日小知识</title><style>
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{width:100%;height:100%;overflow:hidden;background:transparent;font-family:serif}}
-.day{{position:absolute;inset:0;display:none}}.day.on{{display:block}}
+.dd{{position:absolute;inset:0;display:none}}.dd.on{{display:block}}
 .f{{position:absolute;inset:0;border-radius:22px;overflow:hidden;background:#fbf8f2;color:#2f2b27;display:none;flex-direction:column}}
 .ph .bg{{position:absolute;inset:-10%;background:center/cover no-repeat;filter:blur(18px) brightness(.85)}}
 .ph .im{{position:absolute;inset:0;background:center/contain no-repeat}}
@@ -208,8 +209,8 @@ html,body{{width:100%;height:100%;overflow:hidden;background:transparent;font-fa
 {"".join(css)}
 </style></head><body>{"".join(body)}<script>
 (function(){{var t=new Date(),p=function(n){{return(n<10?'0':'')+n}},k=t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate());
-var ds=[].slice.call(document.querySelectorAll('.day')),on=ds.filter(function(d){{return d.getAttribute('data-d')<=k}}).pop()||ds[0];on.classList.add('on');}})();
-glint.states={json.dumps(names)};</script></body></html>"""
+var ds=[].slice.call(document.querySelectorAll('.dd')),on=ds.filter(function(d){{return d.getAttribute('data-d')<=k}}).pop()||ds[0];on.classList.add('on');
+glint.states=(on.getAttribute('data-s')||'').split(' ').filter(Boolean);}})();</script></body></html>"""
     read = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全文</title><style>
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{background:#fbf8f2;color:#2f2b27;font-family:serif}}

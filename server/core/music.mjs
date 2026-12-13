@@ -69,8 +69,21 @@ export function ensureMusicTables(db) {
       delivered_at INTEGER,
       delivered_to TEXT
     );
+    -- 用户对「AI 能拿用户的音乐做什么」的开关，一项一行，由 Core 执行
+    CREATE TABLE IF NOT EXISTS music_prefs(
+      key TEXT PRIMARY KEY,
+      value INTEGER NOT NULL
+    );
   `);
 }
+
+const PREF_DEFAULTS = {
+  recordPlays: true,
+  agentSeesPlays: true,
+  tell: false,
+  agentCanQueue: true,
+  agentCanEditLists: true,
+};
 
 /** "netease:123" → { source: "netease", key: "123" } */
 function splitTrack(id) {
@@ -182,27 +195,42 @@ export const musicMethods = {
     for (const t of [...toAdd, ...toRemove])
       if (splitTrack(t).source !== src.id)
         throw bad("track " + t + " is not from this playlist's source (" + src.id + ")");
+    // check everything we can check locally before the first remote write
+    let newName;
+    if (name !== undefined) {
+      newName = String(name).trim();
+      if (!newName || newName.length > 40) throw bad("name must be 1 to 40 characters");
+    }
     const have = new Set((await src.listTracks(row.remote_id)).map(String));
     const keyOf = (t) => splitTrack(t).key;
     const added = toAdd.filter((t) => !have.has(keyOf(t)));
     const removed = toRemove.filter((t) => have.has(keyOf(t)));
     const skipped = toAdd.filter((t) => have.has(keyOf(t)));
-    if (added.length) {
-      await src.addTracks(row.remote_id, added.map(keyOf));
-      this.musicRecord(actor, id, "add", added);
-    }
-    if (removed.length) {
-      await src.removeTracks(row.remote_id, removed.map(keyOf));
-      this.musicRecord(actor, id, "remove", removed);
-    }
-    if (name !== undefined) {
-      const n = String(name).trim();
-      if (!n || n.length > 40) throw bad("name must be 1 to 40 characters");
-      if (n !== row.name) {
-        await src.renameList(row.remote_id, n);
-        this.db.prepare("UPDATE music_lists SET name=? WHERE id=?").run(n, id);
-        this.musicRecord(actor, id, "rename", [], { from: row.name, to: n });
+    const doneOps = [];
+    try {
+      if (added.length) {
+        await src.addTracks(row.remote_id, added.map(keyOf));
+        doneOps.push("add");
+        this.musicRecord(actor, id, "add", added);
       }
+      if (removed.length) {
+        await src.removeTracks(row.remote_id, removed.map(keyOf));
+        doneOps.push("remove");
+        this.musicRecord(actor, id, "remove", removed);
+      }
+      if (newName !== undefined && newName !== row.name) {
+        await src.renameList(row.remote_id, newName);
+        doneOps.push("rename");
+        this.db.prepare("UPDATE music_lists SET name=? WHERE id=?").run(newName, id);
+        this.musicRecord(actor, id, "rename", [], { from: row.name, to: newName });
+      }
+    } catch (e) {
+      if (doneOps.length) {
+        e.done = doneOps;
+        e.message += " (already done: " + doneOps.join(", ") + ")";
+        this.db.prepare("UPDATE music_lists SET updated_at=? WHERE id=?").run(now(this), id);
+      }
+      throw e;
     }
     this.db.prepare("UPDATE music_lists SET updated_at=? WHERE id=?").run(now(this), id);
     return { id, added, removed, skipped };
@@ -366,17 +394,33 @@ export const musicMethods = {
    * The phone reports songs it played. Stored for the agent to look at when it wants; only when the
    * owner turned on "tell" does each song also leave a note in the agent's inbox. Retries are harmless.
    */
-  musicRecordPlays({ items, tell } = {}, device) {
+  musicRecordPlays({ items } = {}, device) {
     this.musicSourceOrThrow();
     if (!Array.isArray(items)) throw bad("items must be an array");
+    const prefs = this.musicPrefs();
+    const tell = prefs.tell;
     const cut = (v, n) => String(v ?? "").slice(0, n);
     const st = this.db.prepare(
       "INSERT OR IGNORE INTO music_plays(pid,at,device,track,title,artist,list_id,played_ms,duration_ms,outcome,picked_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
     );
     let saved = 0;
-    for (const it of items.slice(0, 100)) {
+    const ids = [],
+      rejected = [];
+    const seen = items.slice(0, 100);
+    for (const it of seen) {
       const t = it?.track || {};
-      if (!it?.pid || !/^[a-z0-9]+:[^\s]+$/i.test(String(t.id || ""))) continue;
+      if (!it?.pid) {
+        rejected.push({ pid: null, reason: "missing pid" });
+        continue;
+      }
+      if (!/^[a-z0-9]+:[^\s]+$/i.test(String(t.id || ""))) {
+        rejected.push({ pid: cut(it.pid, 64), reason: "invalid track id" });
+        continue;
+      }
+      if (!prefs.recordPlays) {
+        ids.push(cut(it.pid, 64)); // 不记，但让手机把它清掉
+        continue;
+      }
       const outcome = ["done", "skip", "stop"].includes(it.outcome) ? it.outcome : "skip";
       const row = {
         at: Number(it.at) || now(this),
@@ -399,6 +443,7 @@ export const musicMethods = {
         outcome,
         row.from,
       );
+      ids.push(cut(it.pid, 64));
       if (!r.changes) continue;
       saved++;
       if (tell && this.noteForAgent) {
@@ -411,7 +456,35 @@ export const musicMethods = {
         });
       }
     }
-    return { saved };
+    const out = { saved, ids, rejected };
+    if (items.length > seen.length) out.more = true;
+    return out;
+  },
+
+  /** The owner's music switches, with defaults filled in. */
+  musicPrefs() {
+    const out = { ...PREF_DEFAULTS };
+    for (const r of this.db.prepare("SELECT key,value FROM music_prefs").all())
+      if (r.key in out) out[r.key] = !!r.value;
+    return out;
+  },
+
+  /** Partial update; every given value must be a boolean and every key a known switch. */
+  musicSetPrefs(body) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw bad("body must be an object");
+    const keys = Object.keys(body);
+    if (!keys.length) throw bad("no prefs given");
+    for (const k of keys) {
+      if (!(k in PREF_DEFAULTS)) throw bad("unknown pref: " + k.slice(0, 40));
+      if (typeof body[k] !== "boolean") throw bad(k + " must be true or false");
+    }
+    const st = this.db.prepare("INSERT OR REPLACE INTO music_prefs(key,value) VALUES(?,?)");
+    for (const k of keys) st.run(k, body[k] ? 1 : 0);
+    return this.musicPrefs();
+  },
+
+  musicClearPlays() {
+    return { cleared: this.db.prepare("DELETE FROM music_plays").run().changes };
   },
 
   /** Recent plays, newest first. */
@@ -449,8 +522,15 @@ export async function musicRoute(req, res, url, ctx) {
     return await musicRouteInner(req, res, url, ctx);
   } catch (e) {
     // 放不了的歌要告诉手机为什么（vip / login / unavailable），别的错误照常交给外层
-    if (e.reason)
-      return (ctx.send(res, e.status || 502, { error: String(e.message), reason: e.reason }), true);
+    if (e.reason || e.done)
+      return (
+        ctx.send(res, e.status || 502, {
+          error: String(e.message),
+          ...(e.reason ? { reason: e.reason } : {}),
+          ...(e.done ? { done: e.done } : {}),
+        }),
+        true
+      );
     throw e;
   }
 }
@@ -459,6 +539,12 @@ async function musicRouteInner(req, res, url, { app, auth, send, parseBody }) {
   const p = url.pathname,
     m = req.method,
     done = (status, body) => (send(res, status, body), true);
+  const isScreen = (a) => String(a.name).startsWith("screen-");
+  // 用户关掉的开关：AI 的钥匙一律 403 user_off，手机自己的钥匙不受限
+  const userOff = (actor, pref) => {
+    if (isScreen(actor) || app.musicPrefs()[pref]) return;
+    throw Object.assign(new Error("the user turned this off"), { status: 403, reason: "user_off" });
+  };
   if (!p.startsWith("/api/music/") && p !== "/api/music") return false;
   if (!app.musicEnabled())
     return done(404, {
@@ -469,6 +555,7 @@ async function musicRouteInner(req, res, url, { app, auth, send, parseBody }) {
     if (m === "GET") return (auth(req), done(200, app.musicLists()));
     if (m === "POST") {
       const actor = auth(req, "content.write");
+      userOff(actor, "agentCanEditLists");
       return done(201, await app.musicCreateList(await parseBody(req), actor.name));
     }
   }
@@ -476,10 +563,12 @@ async function musicRouteInner(req, res, url, { app, auth, send, parseBody }) {
     if (m === "GET") return (auth(req), done(200, await app.musicList(rest[1])));
     if (m === "POST") {
       const actor = auth(req, "content.write");
+      userOff(actor, "agentCanEditLists");
       return done(200, await app.musicEditList(rest[1], await parseBody(req), actor.name));
     }
     if (m === "DELETE") {
       const actor = auth(req, "content.write");
+      userOff(actor, "agentCanEditLists");
       return done(200, await app.musicRemoveList(rest[1], actor.name));
     }
   }
@@ -489,6 +578,7 @@ async function musicRouteInner(req, res, url, { app, auth, send, parseBody }) {
   }
   if (rest[0] === "undo" && m === "POST") {
     const actor = auth(req, "content.write");
+    userOff(actor, "agentCanEditLists");
     return done(200, await app.musicUndo(await parseBody(req), actor.name));
   }
   if (rest[0] === "search" && m === "GET") {
@@ -510,6 +600,7 @@ async function musicRouteInner(req, res, url, { app, auth, send, parseBody }) {
   if (rest[0] === "next" && rest.length === 1) {
     if (m === "POST") {
       const actor = auth(req, "content.write");
+      userOff(actor, "agentCanQueue");
       return done(201, await app.musicQueueNext(await parseBody(req), actor.name));
     }
     if (m === "GET") {
@@ -528,12 +619,32 @@ async function musicRouteInner(req, res, url, { app, auth, send, parseBody }) {
   if (rest[0] === "plays" && rest.length === 1) {
     if (m === "POST") {
       const actor = auth(req);
-      if (!actor.name.startsWith("screen-")) auth(req, "content.write");
+      if (!isScreen(actor)) auth(req, "content.write");
       return done(200, app.musicRecordPlays(await parseBody(req), actor.name));
     }
     if (m === "GET") {
-      auth(req, "content.write");
+      const actor = auth(req);
+      if (!isScreen(actor)) auth(req, "content.write");
+      userOff(actor, "agentSeesPlays");
       return done(200, app.musicPlays(url.searchParams.get("limit")));
+    }
+    if (m === "DELETE") {
+      const actor = auth(req);
+      if (!isScreen(actor)) return done(403, { error: "only the phone can clear play history" });
+      return done(200, app.musicClearPlays());
+    }
+  }
+  // 开关：手机和 AI 都能读（AI 好知道自己被允许做什么），只有手机能改
+  if (rest[0] === "prefs" && rest.length === 1) {
+    if (m === "GET") {
+      const actor = auth(req);
+      if (!isScreen(actor)) auth(req, "content.write");
+      return done(200, app.musicPrefs());
+    }
+    if (m === "POST") {
+      const actor = auth(req);
+      if (!isScreen(actor)) return done(403, { error: "only the phone can change these switches" });
+      return done(200, app.musicSetPrefs(await parseBody(req)));
     }
   }
   if (rest[0] === "next" && rest.length === 2 && m === "DELETE") {

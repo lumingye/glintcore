@@ -274,12 +274,14 @@ object CardSync {
             if (data.exists()) check(data.renameTo(File(archive, "carddata"))) { "无法保留旧配对的编辑，未断开" }
         }
         val e = p.edit()
-        val exact = setOf("core_token", "core_name", "cards", "assign", "assign_at", "rules", "hidden", "data_dirty", "pending_events", "sync_at", "next_change_at", "rule_change_at", "data_sync_error")
+        val exact = setOf("core_token", "core_name", "cards", "assign", "assign_at", "rules", "hidden", "data_dirty", "pending_events", "sync_at", "next_change_at", "rule_change_at", "data_sync_error",
+            "music_queue", "music_list_id", "music_tell", "music_plays", "music_next_seen")
         val prefixes = listOf("pick_", "pick_at_", "mode_", "hold_", "hold_at_", "hold_assign_", "content_", "dir_", "state_", "pushed_", "sound_", "shown_", "card_")
         for (key in p.all.keys) if (key in exact || prefixes.any { key.startsWith(it) }) e.remove(key)
         e.apply()
         cardsRoot(ctx).deleteRecursively()
         File(ctx.filesDir, "frames").deleteRecursively()
+        MusicService.stopFor(ctx) // 播放服务也停掉并清空，旧 Core 的歌不带到新 Core
     }
 
     // ---------- 同步 ----------

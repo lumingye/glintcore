@@ -198,12 +198,181 @@ test("plays: stored once, readable, inbox note only when told", async () => {
     const before = music();
     t.app.musicRecordPlays({ items: [{ ...one, pid: "p2", at: 2000, outcome: "skip", playedMs: 9000, track: { ...one.track, from: "agent" } }] }, "screen-p");
     assert.equal(music(), before);
-    t.app.musicRecordPlays({ items: [{ ...one, pid: "p3", at: 3000 }], tell: true }, "screen-p");
+    t.app.musicRecordPlays({ items: [{ ...one, pid: "px", at: 2500 }], tell: true }, "screen-p"); // body flag is ignored
+    assert.equal(music(), before);
+    t.app.musicSetPrefs({ tell: true });
+    t.app.musicRecordPlays({ items: [{ ...one, pid: "p3", at: 3000 }] }, "screen-p");
     assert.equal(music(), before + 1);
     assert.ok(JSON.stringify(t.app.agentInbox({ limit: 200 })).includes("在听：Snowman"));
     const list = t.app.musicPlays(10).items;
-    assert.deepEqual(list.map((x) => x.outcome), ["done", "skip", "done"]);
-    assert.equal(list[1].pickedBy, "agent");
+    assert.deepEqual(list.map((x) => x.outcome), ["done", "done", "skip", "done"]);
+    assert.equal(list[2].pickedBy, "agent");
+  } finally {
+    t.done();
+  }
+});
+
+test("plays: 101 items, the 101st is not stored and not in ids, resend stores it", async () => {
+  const t = fresh();
+  try {
+    const mk = (i) => ({ pid: "b" + i, at: 1000 + i, track: { id: "netease:" + i, title: "t" + i, artist: "a" }, playedMs: 1, outcome: "done" });
+    const items = Array.from({ length: 101 }, (_, i) => mk(i));
+    const r = t.app.musicRecordPlays({ items }, "screen-p");
+    assert.equal(r.saved, 100);
+    assert.equal(r.ids.length, 100);
+    assert.ok(!r.ids.includes("b100"));
+    assert.equal(r.more, true);
+    assert.deepEqual(r.rejected, []);
+    const r2 = t.app.musicRecordPlays({ items: [items[100]] }, "screen-p");
+    assert.equal(r2.saved, 1);
+    assert.deepEqual(r2.ids, ["b100"]);
+    assert.equal(r2.more, undefined);
+    assert.equal(t.app.musicPlays(500).items.length, 101);
+  } finally {
+    t.done();
+  }
+});
+
+test("plays: an already stored pid is in ids with saved 0; invalid items are rejected by name", async () => {
+  const t = fresh();
+  try {
+    const one = { pid: "p1", at: 1000, track: { id: "netease:7", title: "S", artist: "A" }, outcome: "done" };
+    t.app.musicRecordPlays({ items: [one] }, "screen-p");
+    const r = t.app.musicRecordPlays(
+      { items: [one, { pid: "bad", track: { id: "no spaces here" } }, { track: { id: "netease:1" } }] },
+      "screen-p",
+    );
+    assert.equal(r.saved, 0);
+    assert.deepEqual(r.ids, ["p1"]);
+    assert.equal(r.rejected.length, 2);
+    assert.equal(r.rejected[0].pid, "bad");
+    assert.ok(r.rejected[0].reason);
+    assert.equal(r.more, undefined);
+  } finally {
+    t.done();
+  }
+});
+
+test("edit list: a bad name with add or remove changes nothing, locally or remotely", async () => {
+  const t = fresh();
+  try {
+    const made = await t.app.musicCreateList({ name: "keep", tracks: ["netease:1", "netease:2"] }, "agent");
+    const snap = () => ({
+      list: t.app.db.prepare("SELECT * FROM music_lists WHERE id=?").get(made.id),
+      ledger: t.app.db.prepare("SELECT COUNT(*) n FROM music_ledger").get().n,
+      remote: JSON.stringify([...t.src.lists.entries()]),
+      calls: t.src.calls.length,
+    });
+    const before = snap();
+    await assert.rejects(t.app.musicEditList(made.id, { add: ["netease:3"], name: "   " }, "agent"), (e) => e.status === 400);
+    await assert.rejects(
+      t.app.musicEditList(made.id, { remove: ["netease:1"], name: "x".repeat(41) }, "agent"),
+      (e) => e.status === 400,
+    );
+    assert.deepEqual(snap(), before);
+  } finally {
+    t.done();
+  }
+});
+
+test("edit list: a remote failure midway says which steps already happened", async () => {
+  const t = fresh();
+  try {
+    const made = await t.app.musicCreateList({ name: "keep", tracks: ["netease:1"] }, "agent");
+    t.src.removeTracks = async () => {
+      throw Object.assign(new Error("remote down"), { status: 502 });
+    };
+    await assert.rejects(
+      t.app.musicEditList(made.id, { add: ["netease:5"], remove: ["netease:1"] }, "agent"),
+      (e) => e.status === 502 && JSON.stringify(e.done) === '["add"]',
+    );
+  } finally {
+    t.done();
+  }
+});
+
+// ---- 用户开关：由 Core 执行 ----
+import { musicRoute } from "../server/core/music.mjs";
+
+async function call(t, method, path, key, body) {
+  let out;
+  const ctx = {
+    app: t.app,
+    auth: (req, scope) => {
+      if (scope && key === "viewer") throw Object.assign(new Error("forbidden"), { status: 403 });
+      return { name: key };
+    },
+    send: (res, status, b) => (out = { status, body: b }),
+    parseBody: async () => body,
+  };
+  const url = new URL("http://x" + path);
+  await musicRoute({ method }, {}, url, ctx);
+  return out;
+}
+const play = (pid) => ({ pid, at: 1, track: { id: "netease:7", title: "S", artist: "A" }, playedMs: 1, outcome: "done" });
+
+test("prefs: defaults, partial update, validation, agent cannot write", async () => {
+  const t = fresh();
+  try {
+    const want = { recordPlays: true, agentSeesPlays: true, tell: false, agentCanQueue: true, agentCanEditLists: true };
+    assert.deepEqual((await call(t, "GET", "/api/music/prefs", "screen-p")).body, want);
+    assert.deepEqual((await call(t, "GET", "/api/music/prefs", "agent")).body, want);
+    assert.deepEqual((await call(t, "POST", "/api/music/prefs", "screen-p", { tell: true })).body, { ...want, tell: true });
+    assert.equal((await call(t, "POST", "/api/music/prefs", "agent", { tell: false })).status, 403);
+    assert.equal((await call(t, "GET", "/api/music/prefs", "screen-p")).body.tell, true);
+    await assert.rejects(call(t, "POST", "/api/music/prefs", "screen-p", { tell: "yes" }), (e) => e.status === 400);
+    await assert.rejects(call(t, "POST", "/api/music/prefs", "screen-p", { nope: true }), (e) => e.status === 400);
+  } finally {
+    t.done();
+  }
+});
+
+test("prefs: each switch blocks the agent and never the phone", async () => {
+  const t = fresh();
+  try {
+    await call(t, "POST", "/api/music/prefs", "screen-p", { agentSeesPlays: false, agentCanQueue: false, agentCanEditLists: false });
+    const made = await t.app.musicCreateList({ name: "x", tracks: ["netease:1"] }, "screen-p");
+    for (const [who, expect] of [["agent", 403], ["screen-p", null]]) {
+      const r = await call(t, "GET", "/api/music/plays", who);
+      assert.equal(r.status, expect ?? 200);
+      if (expect) assert.equal(r.body.reason, "user_off");
+      const q = await call(t, "POST", "/api/music/next", who, { track: "netease:2" });
+      assert.equal(q.status, expect ?? 201);
+      if (expect) assert.equal(q.body.reason, "user_off");
+      const c = await call(t, "POST", "/api/music/lists", who, { name: "n", tracks: ["netease:1"] });
+      assert.equal(c.status, expect ?? 201);
+      if (expect) assert.equal(c.body.reason, "user_off");
+      const e = await call(t, "POST", "/api/music/lists/" + made.id, who, { add: ["netease:3"] });
+      assert.equal(e.status, expect ?? 200);
+      if (expect) assert.equal(e.body.reason, "user_off");
+    }
+    assert.equal((await call(t, "DELETE", "/api/music/lists/" + made.id, "agent")).body.reason, "user_off");
+    assert.equal((await call(t, "GET", "/api/music/next", "screen-p")).status, 200);
+    // switching back on lets the agent through again
+    await call(t, "POST", "/api/music/prefs", "screen-p", { agentSeesPlays: true });
+    assert.equal((await call(t, "GET", "/api/music/plays", "agent")).status, 200);
+  } finally {
+    t.done();
+  }
+});
+
+test("prefs: recordPlays off discards but still returns ids; delete clears; agent cannot delete", async () => {
+  const t = fresh();
+  try {
+    await call(t, "POST", "/api/music/prefs", "screen-p", { recordPlays: false });
+    const r = await call(t, "POST", "/api/music/plays", "screen-p", { items: [play("a"), play("b"), { pid: "c", track: { id: "bad id" } }] });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.saved, 0);
+    assert.deepEqual(r.body.ids, ["a", "b"]);
+    assert.equal(r.body.rejected.length, 1);
+    assert.equal(t.app.musicPlays(10).items.length, 0);
+    await call(t, "POST", "/api/music/prefs", "screen-p", { recordPlays: true });
+    await call(t, "POST", "/api/music/plays", "screen-p", { items: [play("a"), play("b")] });
+    assert.equal(t.app.musicPlays(10).items.length, 2);
+    assert.equal((await call(t, "DELETE", "/api/music/plays", "agent")).status, 403);
+    assert.equal(t.app.musicPlays(10).items.length, 2);
+    assert.equal((await call(t, "DELETE", "/api/music/plays", "screen-p")).body.cleared, 2);
+    assert.equal(t.app.musicPlays(10).items.length, 0);
   } finally {
     t.done();
   }

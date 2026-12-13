@@ -25,6 +25,7 @@ import GlintCoreWordmark from './GlintCoreWordmark';
 import { makeT, LANG_CHOICES } from '../i18n';
 import { AsciiDissolve, AsciiSpinner, AsciiSyncBar, ScrambleText } from './AsciiMotion';
 import MusicTab from './MusicTab';
+import LangBar from './LangBar';
 
 export type PhoneTab = 'widgets' | 'music' | 'storage' | 'settings';
 
@@ -55,7 +56,7 @@ interface AndroidPhoneAppProps {
 }
 
 export default function AndroidPhoneApp({ state, onAction, message, fill }: AndroidPhoneAppProps) {
-  const { theme, agentName, widgets, cards, renderedCacheKb, logs, chimeOnPush, notifyBar, quietHours, musicTell } = state;
+  const { theme, agentName, widgets, cards, renderedCacheKb, logs, chimeOnPush, notifyBar, quietHours } = state;
   const t = useMemo(() => makeT(state.lang), [state.lang]);
   const [[activeTab, tabDir], setTabState] = useState<[PhoneTab, number]>(['widgets', 0]);
   const setActiveTab = (next: PhoneTab) =>
@@ -1161,16 +1162,6 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
                           checked: quietHours,
                           onChange: (value: boolean) => onAction({ type: 'setting', name: 'quietHours', value }),
                         },
-                        // 放歌时告诉助手：放过的歌一直记在服务器上（助手想看再看）；打开后每首还会给助手留一条
-                        ...(state.music
-                          ? [
-                              {
-                                label: t('musicTellRow', { agent: agentName }),
-                                checked: !!musicTell,
-                                onChange: (value: boolean) => onAction({ type: 'setting', name: 'musicTell', value }),
-                              },
-                            ]
-                          : []),
                       ].map((row) => (
                         <div
                           key={row.label}
@@ -1215,14 +1206,10 @@ export default function AndroidPhoneApp({ state, onAction, message, fill }: Andr
 
                   <div className="gc-glass rounded-2xl border px-4 py-3" style={{ backgroundColor: c.surface, borderColor: c.hairline }}>
                     <div className="text-[13px]">{t('language')}</div>
-                    <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label={t('language')}>
-                      {([['system', t('langSystem')], ...LANG_CHOICES] as [string, string][]).map(([value, label]) => (
-                        <button key={value} type="button" aria-pressed={(state.langChoice ?? 'system') === value}
-                          className="min-h-10 rounded-full px-3 text-[12px]"
-                          style={{ backgroundColor: (state.langChoice ?? 'system') === value ? c.subtle : 'transparent', color: c.textPrimary }}
-                          onClick={() => onAction({ type: 'lang', value })}>{label}</button>
-                      ))}
-                    </div>
+                    <LangBar label={t('language')} pillColor={c.subtle} textColor={c.textPrimary}
+                      options={[['system', t('langSystem')], ...LANG_CHOICES] as [string, string][]}
+                      value={state.langChoice ?? 'system'}
+                      onChange={(value) => onAction({ type: 'lang', value })} />
                   </div>
 
                   {/* Collapsible Debug Accordion (Hidden by default) */}
